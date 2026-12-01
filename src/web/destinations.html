@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Destinations — Tourguide</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/destinations.css?v=5"><script defer src="/static/destinations.js?v=5"></script><link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<title>Destinations — Tourguide</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/destinations.css?v=6"><script defer src="/static/destinations.js?v=6"></script><link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body><header><h1>Tourguide</h1><nav><a href="/">Route planner</a> · <a href="/destinations" aria-current="page">Destinations</a> · <a href="/docs">API documentation</a></nav></header>
 <main><section id="catalog-view"><p id="notice" role="status" aria-live="polite">Loading destinations…</p>
 <section class="panel"><div class="toolbar"><h2>Destination catalog</h2><div class="actions"><button id="reload" type="button">Refresh</button><button id="new" type="button">+ New destination</button></div></div>
-<label>Search <input id="search" type="search" placeholder="Name, address or tag"></label><p id="count"></p>
+<label>Search <input id="search" type="search" placeholder="Name, address, notes or tag"></label><label>Status <select id="status-filter"><option value="all">All destinations</option><option value="regular">Regular</option><option value="draft">Draft</option></select></label><p id="count"></p>
 <div class="table-scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">Location</th><th scope="col">Tags</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div>
 </section></section>
 <section id="editor-view" class="panel" hidden aria-labelledby="editor-title"><button id="close" type="button">← Back to catalog</button><h2 id="editor-title">New destination</h2><form id="editor"><fieldset><legend>General information</legend><div class="editor-grid">
 <div class="wide"><label>Name <input id="name" required aria-describedby="name-error"></label><p id="name-error" class="error" aria-live="polite"></p><div id="name-matches" hidden></div></div><label>Address or longitude,latitude <input id="location"></label>
-<label>Website <input id="website"></label><label class="wide">Tags (one per line)<textarea id="tags" rows="3"></textarea></label></div></fieldset>
-<fieldset><legend>Opening hours</legend><p>Empty means unspecified. Each rule has weekdays or a date, and time intervals. Empty intervals mean closed.</p><div id="hours"></div><button type="button" id="add-hours">Add rule</button></fieldset>
+<label>Website <input id="website"></label><label class="wide"><input type="checkbox" id="draft"> Draft — exclude from route planning</label><label class="wide">Notes<textarea id="notes" rows="4"></textarea></label><label class="wide">Tags (one per line)<textarea id="tags" rows="3"></textarea></label></div></fieldset>
+<fieldset><legend>Opening hours</legend><p>No intervals means closed. Enter times such as 8, 830 or 08:30. Split overnight hours at 24:00.</p><h3>Regular weekly opening hours</h3><div id="hours"></div><h3>Recurring exceptions</h3><div id="recurring"></div><button type="button" id="add-recurring">+ Add recurring exception</button><h3>Specific date exceptions</h3><div id="dates"></div><button type="button" id="add-date">+ Add date exception</button><p id="hours-error" class="error" aria-live="polite"></p></fieldset>
 <details id="advanced"><summary>Advanced metadata</summary><div class="editor-grid"><label>Provider IDs (JSON object)<textarea id="provider-ids" rows="3"></textarea></label><label>Provenance (JSON object)<textarea id="provenance" rows="4"></textarea></label></div></details>
 <div class="editor-footer"><p id="editor-error" class="error" role="alert"></p><div class="actions"><button id="save" type="submit">Save destination</button><button type="button" id="cancel">Cancel</button></div></div></form></section>
 </main></body></html>
