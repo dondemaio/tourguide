@@ -1,5 +1,6 @@
 services:
     tourguide:
+        user: "${TOURGUIDE_UID:-1000}:${TOURGUIDE_GID:-1000}"
         build:
             context: ../
             dockerfile: docker/Dockerfile.tourguide

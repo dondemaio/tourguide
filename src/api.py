@@ -73,7 +73,8 @@ def create_app(application=None):
         app.state.application = application or Application.from_files(
             os.getenv("TOURGUIDE_CONFIG", "config.yaml"),
             os.getenv("TOURGUIDE_DESTINATIONS", "data/destinations.yaml"),
-            os.getenv("TOURGUIDE_PLAN", "data/waypoints.yaml"))
+            os.getenv("TOURGUIDE_PLAN", "data/waypoints.yaml"),
+            os.getenv("TOURGUIDE_DATABASE"))
         yield
 
     app = FastAPI(title="Tourguide", lifespan=lifespan)

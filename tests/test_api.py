@@ -6,13 +6,14 @@ from fastapi.testclient import TestClient
 from api import create_app
 from application import Application
 from destinations import YamlDestinationRepository
+from sqlite_destinations import SqliteDestinationRepository
 
 
-@pytest.fixture
-def client(tmp_path):
+@pytest.fixture(params=[YamlDestinationRepository, SqliteDestinationRepository])
+def client(tmp_path, request):
     plan = tmp_path / "plan.yaml"
     plan.write_text("stops: []\n", encoding="utf-8")
-    application = Application(YamlDestinationRepository(tmp_path / "destinations.yaml"), {}, plan)
+    application = Application(request.param(tmp_path / "catalog"), {}, plan)
     with TestClient(create_app(application)) as client:
         yield client
 

@@ -8,7 +8,23 @@ import tempfile
 import yaml
 
 from opening_hours import opening_hours_to_time_windows
-from datetime import date
+from datetime import date, datetime
+import math
+
+
+def normalize_metadata(value):
+    """Normalize YAML-native dates and validate JSON-compatible metadata."""
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if value is None or type(value) in (str, bool, int):
+        return value
+    if type(value) is float and math.isfinite(value):
+        return value
+    if isinstance(value, list):
+        return [normalize_metadata(item) for item in value]
+    if isinstance(value, dict) and all(isinstance(key, str) for key in value):
+        return {key: normalize_metadata(item) for key, item in value.items()}
+    raise ValueError("Provenance must contain JSON-compatible values")
 
 
 def validate_destination(record):
@@ -44,7 +60,16 @@ def validate_destination(record):
         raise ValueError("draft must be a boolean")
     if "notes" in record and not isinstance(record["notes"], str):
         raise ValueError("notes must be a string")
-    return deepcopy(record)
+    normalized = deepcopy(record)
+    if "provenance" in normalized:
+        try:
+            normalized["provenance"] = normalize_metadata(normalized["provenance"])
+        except RecursionError as exc:
+            raise ValueError("Provenance must not contain recursive values") from exc
+    for rule in normalized.get("opening_hours", []):
+        if "date" in rule:
+            rule["date"] = date.fromisoformat(str(rule["date"])).isoformat()
+    return normalized
 
 
 def validate_completeness(record):

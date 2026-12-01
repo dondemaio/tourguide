@@ -6,3 +6,6 @@ data/*.pbf
 
 /cache/
 /docker/git-ignored/cache/
+
+/data/*.db
+/data/*.db-*
