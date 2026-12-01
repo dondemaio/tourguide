@@ -131,17 +131,32 @@ function remove(record) {
     if (editing === record.id && !canDiscard()) return;
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); if (editing === record.id) {dirty = false; editing = null; $("drawer").close();} notice("Deleted " + record.name); await refresh();});
 }
-$("search").addEventListener("input",drawRecords);
-$("new").addEventListener("click",()=>openEditor());
-$("reload").addEventListener("click",()=>run(async()=>{await refresh();notice("Catalog loaded.");}));
-for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
-$("drawer").addEventListener("cancel",event=>{event.preventDefault();closeEditor();});
-$("editor").addEventListener("input",()=>{dirty=true;});
-$("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
-$("editor").addEventListener("submit",event=>{event.preventDefault();run(async()=>{
-    const record=recordFromForm();
-    await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
-    dirty=false; editing=null; $("drawer").close(); notice("Saved "+record.name); await refresh();
-});});
-window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
-run(async()=>{await refresh();notice("Catalog loaded.");});
+function initialize() {
+    const required = ["notice","search","new","reload","close","cancel","drawer","editor","add-hours","records","count","record-id","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
+    const missing = required.filter(id => !$(id));
+    if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
+    $("search").addEventListener("input",drawRecords);
+    $("new").addEventListener("click",()=>openEditor());
+    $("reload").addEventListener("click",()=>run(async()=>{await refresh();notice("Catalog loaded.");}));
+    for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
+    $("drawer").addEventListener("cancel",event=>{event.preventDefault();closeEditor();});
+    $("editor").addEventListener("input",()=>{dirty=true;});
+    $("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
+    $("editor").addEventListener("submit",event=>{event.preventDefault();run(async()=>{
+        const record=recordFromForm();
+        await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
+        dirty=false; editing=null; $("drawer").close(); notice("Saved "+record.name); await refresh();
+    });});
+    window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
+    run(async()=>{await refresh();notice("Catalog loaded.");});
+}
+try {
+    initialize();
+} catch (error) {
+    console.error("Destination catalog initialization failed", error);
+    const status = $("notice");
+    if (status) {
+        status.textContent = "Catalog initialization failed: " + error.message;
+        status.classList.add("error");
+    }
+}
