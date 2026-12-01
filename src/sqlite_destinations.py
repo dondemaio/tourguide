@@ -3,6 +3,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from catalog_migrations import migrate
 from destinations import validate_destination, validate_completeness, destination_name_key
 
 
@@ -14,24 +15,7 @@ class SqliteDestinationRepository:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                db.execute("""CREATE TABLE destinations (
-                    id TEXT PRIMARY KEY, name TEXT NOT NULL,
-                    name_key TEXT NOT NULL UNIQUE, location TEXT,
-                    website TEXT, notes TEXT, draft INTEGER,
-                    metadata TEXT NOT NULL
-                )""")
-                db.execute("""CREATE TABLE opening_hours (
-                    destination_id TEXT NOT NULL REFERENCES destinations(id) ON DELETE CASCADE,
-                    position INTEGER NOT NULL, rule TEXT NOT NULL,
-                    PRIMARY KEY(destination_id, position)
-                )""")
-                if legacy_repository is not None:
-                    for record in legacy_repository.list():
-                        self._insert(db, validate_destination(record))
-                db.execute("PRAGMA user_version = 1")
-            elif version != 1:
-                raise RuntimeError(f"Unsupported catalog schema version: {version}")
+            migrate(db, version, legacy_repository, self._insert)
 
     @contextmanager
     def _transaction(self, write=False):
@@ -48,13 +32,16 @@ class SqliteDestinationRepository:
         finally:
             db.close()
 
-    def _insert(self, db, record):
+    def _insert(self, db, record, replace=False):
         fields = ("location", "website", "notes", "draft")
         metadata = {k: v for k, v in record.items()
                     if k not in ("id", "name", *fields, "opening_hours")}
         metadata["_has_hours"] = "opening_hours" in record
         try:
-            db.execute("INSERT INTO destinations VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            db.execute("INSERT INTO destinations VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                       + (" ON CONFLICT(id) DO UPDATE SET name=excluded.name, name_key=excluded.name_key,"
+                          " location=excluded.location, website=excluded.website, notes=excluded.notes,"
+                          " draft=excluded.draft, metadata=excluded.metadata" if replace else ""),
                        (record["id"], record["name"], destination_name_key(record["name"]),
                         *(record.get(k) for k in fields), json.dumps(metadata, allow_nan=False)))
             db.executemany("INSERT INTO opening_hours VALUES (?, ?, ?)",
@@ -101,9 +88,8 @@ class SqliteDestinationRepository:
             row = db.execute("SELECT rowid FROM destinations WHERE id=?", (destination_id,)).fetchone()
             if row is None:
                 raise ValueError(f"Unknown destination: {destination_id}")
-            db.execute("DELETE FROM destinations WHERE id=?", (destination_id,))
-            self._insert(db, record)
-            db.execute("UPDATE destinations SET rowid=? WHERE id=?", (row[0], destination_id))
+            db.execute("DELETE FROM opening_hours WHERE destination_id=?", (destination_id,))
+            self._insert(db, record, replace=True)
 
     def delete(self, destination_id):
         with self._transaction(write=True) as db:
