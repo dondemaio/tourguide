@@ -10,13 +10,27 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <script defer src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script defer src="/static/app.js"></script>
+<script defer src="/static/app.js?v=2"></script>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body>
 <header><h1>Tourguide</h1><nav><a href="/" aria-current="page">Route planner</a> · <a href="/destinations">Destinations</a> · <a href="/docs">API documentation</a></nav></header>
 <main>
 <section class="toolbar"><div><h2>Route planner</h2><p id="plan">Loading configured plan…</p></div><button id="calculate" disabled>Calculate route</button></section>
+<section class="panel" id="editor">
+<h2>Route definition</h2>
+<label>Saved plan <select id="saved-plan"></select></label>
+<button id="new-plan" type="button">New</button>
+<button id="duplicate-plan" type="button">Duplicate</button>
+<button id="delete-plan" type="button">Delete</button>
+<p><label>Name <input id="plan-name"></label> <label>Timezone <input id="timezone" value="Europe/Zurich"></label></p>
+<div id="endpoints"></div>
+<h3>Visits</h3>
+<label>Find destination <input id="destination-search" type="search"></label>
+<select id="destination-choice"></select><button id="add-visit" type="button">Add visit</button>
+<div id="visit-editor"></div>
+<p><button id="save-plan" type="button">Save plan</button> <span id="editor-status" role="status"></span></p>
+</section>
 <details class="panel" open><summary>Loaded plan (input order)</summary><ol id="preview"></ol></details>
 <p id="status" role="status" aria-live="polite"></p>
 <section id="totals" class="totals" aria-label="Route totals"></section>
