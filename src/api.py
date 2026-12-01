@@ -18,31 +18,12 @@ from solver import NoRouteFoundError
 logger = logging.getLogger(__name__)
 
 
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+from saved_plans import StrictModel, Plan
 
 
-class Endpoint(StrictModel):
-    id: str | None = None
-    name: str | None = None
-    location: str = Field(min_length=1)
-    time_window: list[str] = Field(min_length=2, max_length=2)
-    service_minutes: int | float = 0
-
-
-class Visit(StrictModel):
-    destination_id: str
-    service_minutes: int | float = 0
-    opening_hours: list[dict] | None = None
-    required: bool = True
-    priority: int | None = None
-
-
-class Plan(StrictModel):
-    timezone: str
-    start: Endpoint
-    end: Endpoint
-    stops: list[Visit]
+class SavedPlanRequest(StrictModel):
+    name: str
+    plan: Plan
 
 
 class ImportRequest(StrictModel):
@@ -115,6 +96,23 @@ def create_app(application=None):
     @app.get("/api/plans/default")
     def default_plan(request: Request):
         return service(request).default_plan()
+
+    @app.get("/api/plans")
+    def plans(request: Request):
+        return service(request).plans.list()
+
+    @app.post("/api/plans", status_code=201)
+    def add_plan(body: SavedPlanRequest, request: Request):
+        return {"id": service(request).plans.save(body.name, body.plan.model_dump(exclude_none=True, exclude_unset=True))}
+
+    @app.put("/api/plans/{key}")
+    def replace_plan(key: str, body: SavedPlanRequest, request: Request):
+        return {"id": service(request).plans.save(body.name, body.plan.model_dump(exclude_none=True, exclude_unset=True), key)}
+
+    @app.delete("/api/plans/{key}", status_code=204)
+    def delete_plan(key: str, request: Request):
+        service(request).plans.delete(key)
+        return Response(status_code=204)
 
     @app.post("/api/routes")
     def route(plan: Plan, request: Request):
