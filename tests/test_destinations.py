@@ -169,3 +169,13 @@ def test_csv_import_is_draft_with_notes(repository):
     assert candidate.record["notes"] == "Verify hours"
     assert commit_import([candidate], [0], repository)[0].status == "added"
     assert "Verify hours" in export_destinations(repository, "csv")
+
+
+def test_cleared_notes_do_not_restore_imported_notes(repository):
+    candidate = review_import("Name,Notes\nMuseum,Original notes\n", "csv", repository)[0]
+    assert commit_import([candidate], [0], repository)[0].status == "added"
+    record = repository.get(candidate.record["id"])
+    record["notes"] = ""
+    repository.replace(record["id"], record)
+    assert repository.get(record["id"])["notes"] == ""
+    assert "Original notes" not in export_destinations(repository, "csv")
