@@ -1,27 +1,25 @@
 import argparse
 import json
+import os
 
-import yaml
-
-from destinations import YamlDestinationRepository
+from application import Application
 from route_service import calculate_route, render_route
 
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("--waypoints", default="data/waypoints.yaml")
-    parser.add_argument("--destinations", default="data/destinations.yaml")
+    parser.add_argument("--config", default=os.getenv("TOURGUIDE_CONFIG", "config.yaml"))
+    parser.add_argument("--waypoints", default=os.getenv("TOURGUIDE_PLAN", "data/waypoints.yaml"))
+    parser.add_argument("--destinations", default=os.getenv("TOURGUIDE_DESTINATIONS", "data/destinations.yaml"))
+    parser.add_argument("--database", default=os.getenv("TOURGUIDE_DATABASE"))
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-    with open(args.config, encoding="utf-8") as stream:
-        config = yaml.safe_load(stream)
-    with open(args.waypoints, encoding="utf-8") as stream:
-        plan = yaml.safe_load(stream)
-    result = calculate_route(plan, YamlDestinationRepository(args.destinations), config)
+    application = Application.from_files(args.config, args.destinations, args.waypoints, args.database)
+    config = application.config
+    result = calculate_route(application.default_plan(), application.repository, config)
     print("Route result:")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("Route data returned from backend:")
