@@ -43,6 +43,17 @@ def validate_destination(record):
     return deepcopy(record)
 
 
+def destination_name_key(name):
+    return name.strip().casefold()
+
+
+def require_unique_name(record, records):
+    if any(existing["id"] != record["id"]
+           and destination_name_key(existing["name"]) == destination_name_key(record["name"])
+           for existing in records):
+        raise ValueError(f"A destination with this name already exists: {record['name']}")
+
+
 class DestinationRepository(Protocol):
     def list(self) -> list[dict]: ...
     def get(self, destination_id: str) -> dict: ...
@@ -79,6 +90,7 @@ class YamlDestinationRepository:
         records = self.list()
         if any(existing["id"] == record["id"] for existing in records):
             raise ValueError(f"Destination already exists: {record['id']}")
+        require_unique_name(record, records)
         records.append(record)
         self._write(records)
 
@@ -89,6 +101,7 @@ class YamlDestinationRepository:
         records = self.list()
         for index, existing in enumerate(records):
             if existing["id"] == destination_id:
+                require_unique_name(record, records)
                 records[index] = record
                 self._write(records)
                 return
