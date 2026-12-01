@@ -58,3 +58,31 @@ def test_unquoted_date_migration_and_import(tmp_path):
     candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
     assert commit_import(candidates, [0], repo)[0].status == "added"
     assert repo.get("b")["opening_hours"][0]["date"] == "2026-12-01"
+
+
+def test_concurrent_unique_names(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    path = tmp_path / "catalog.db"
+    SqliteDestinationRepository(path)
+
+    def add(i):
+        try:
+            SqliteDestinationRepository(path).add({"id": str(i), "name": "Same", "draft": True})
+            return True
+        except ValueError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(add, range(8))) == 1
+    assert len(SqliteDestinationRepository(path).list()) == 1
+
+
+def test_application_restart(tmp_path):
+    from application import Application
+    config = tmp_path / "config.yaml"
+    config.write_text("{}")
+    legacy = tmp_path / "destinations.yaml"
+    plan = tmp_path / "plan.yaml"
+    app = Application.from_files(config, legacy, plan)
+    app.add_destination({"id": "a", "name": "Museum", "draft": True})
+    assert Application.from_files(config, legacy, plan).get_destination("a")["name"] == "Museum"
