@@ -44,7 +44,11 @@ def validate_destination(record):
         raise ValueError("draft must be a boolean")
     if "notes" in record and not isinstance(record["notes"], str):
         raise ValueError("notes must be a string")
-    return deepcopy(record)
+    normalized = deepcopy(record)
+    for rule in normalized.get("opening_hours", []):
+        if "date" in rule:
+            rule["date"] = date.fromisoformat(str(rule["date"])).isoformat()
+    return normalized
 
 
 def validate_completeness(record):
