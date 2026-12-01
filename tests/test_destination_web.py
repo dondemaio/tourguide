@@ -10,7 +10,9 @@ def test_destination_management_page():
         page = client.get("/destinations")
         assert page.status_code == 200
         assert "Destination catalog" in page.text
-        assert 'id="drawer"' in page.text
+        assert 'id="catalog-view"' in page.text
+        assert 'id="editor-view" class="panel" hidden' in page.text
+        assert 'id="drawer"' not in page.text
         assert "Review import" not in page.text
         assert client.get("/static/destinations.js").status_code == 200
         assert client.get("/static/destinations.css").status_code == 200
