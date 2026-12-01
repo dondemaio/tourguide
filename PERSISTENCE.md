@@ -38,3 +38,11 @@ Back up existing data, start the container, check the imported catalog, edit a d
 the container and verify the edit persists. Check that CLI and API use the same catalog.
 The application remains intended for trusted local use; database transactions do not provide
 authentication or optimistic concurrency control.
+
+## Container file ownership
+
+The compose-up-build.sh launcher exports the invoking user's numeric UID and GID.
+The TourGuide service runs with those IDs; OSRM is unchanged. Direct Compose invocations
+can set TOURGUIDE_UID and TOURGUIDE_GID explicitly (defaults are 1000:1000).
+Existing root-owned database and cache files are not automatically changed. Stop the
+application and correct ownership of the affected files and directories before restarting.
