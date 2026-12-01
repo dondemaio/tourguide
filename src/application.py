@@ -6,6 +6,7 @@ import yaml
 
 from destination_exchange import review_import, commit_import, export_destinations
 from destinations import YamlDestinationRepository
+from saved_plans import SavedPlans
 from sqlite_destinations import SqliteDestinationRepository
 from route_service import calculate_route, render_route
 from requests.exceptions import RequestException
@@ -18,6 +19,7 @@ class Application:
         self.repository = repository
         self.config = config
         self.plan_path = Path(plan_path)
+        self.plans = SavedPlans(repository) if isinstance(repository, SqliteDestinationRepository) else None
         self.lock = RLock()
 
     @classmethod
@@ -25,10 +27,15 @@ class Application:
         with open(config_path, encoding="utf-8") as stream:
             config = yaml.safe_load(stream)
         database_path = database_path or Path(destinations_path).with_name('tourguide.db')
-        repository = SqliteDestinationRepository(database_path, YamlDestinationRepository(destinations_path))
+        repository = SqliteDestinationRepository(database_path, YamlDestinationRepository(destinations_path), plan_path)
         return cls(repository, config, plan_path)
 
     def default_plan(self):
+        if self.plans is not None:
+            plans = self.plans.list()
+            if not plans:
+                raise ValueError("No saved route plans")
+            return plans[0]["plan"]
         with self.plan_path.open(encoding="utf-8") as stream:
             return yaml.safe_load(stream)
 
