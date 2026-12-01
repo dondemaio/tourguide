@@ -1,0 +1,40 @@
+# Persistence
+
+The authoritative catalog is data/tourguide.db (override TOURGUIDE_DATABASE or CLI --database).
+The existing provider cache remains independent at cache/providers.sqlite3 by default.
+Docker already bind mounts ../data to /app/data and a separate cache directory.
+Keep the database and its journal files on a local writable filesystem.
+
+## Architecture
+
+Use standard-library sqlite3 consistently with the existing cache. The catalog has explicit
+transactions, foreign keys, a unique normalized name key, and ordered opening-hours child
+records. Flexible rule and metadata payloads use JSON; normalize further when query or
+referential-integrity requirements justify it. Future plans should reference destination IDs
+with foreign keys. Updates preserve destination identity.
+
+Schema upgrades are centralized in src/catalog_migrations.py and tracked with PRAGMA user_version.
+Each upgrade runs in a write transaction. Future upgrades must preserve existing records and
+increment the version only after success. Unknown versions are rejected.
+
+## Migration
+
+On first startup only, the catalog imports data/destinations.yaml (TOURGUIDE_DESTINATIONS).
+The source remains unchanged. Duplicate IDs or names abort the transaction; correct the source
+and retry. Subsequent starts never reimport the source. The default route definition remains
+YAML until saved plans are implemented. YAML and CSV exchange remain supported.
+
+## Backup and recovery
+
+Stop the application and CLI before copying or replacing the database. Alternatively use
+SQLite's online backup API for a consistent live snapshot. Store backups outside the data
+directory and protect them as private data. To restore, stop all writers, retain the current
+database and journal files separately, then restore a consistent backup and restart.
+Do not delete the catalog to clear provider caches.
+
+## Manual verification
+
+Back up existing data, start the container, check the imported catalog, edit a draft, restart
+the container and verify the edit persists. Check that CLI and API use the same catalog.
+The application remains intended for trusted local use; database transactions do not provide
+authentication or optimistic concurrency control.
