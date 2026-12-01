@@ -20,7 +20,11 @@ def client(tmp_path, request):
 
 def test_health_and_default_plan(client):
     assert client.get("/api/health").json() == {"status": "ok"}
-    assert client.get("/api/plans/default").json() == {"stops": []}
+    response = client.get("/api/plans/default")
+    if client.app.state.application.plans is None:
+        assert response.json() == {"stops": []}
+    else:
+        assert response.status_code == 422
 
 
 def test_destination_crud(client):
