@@ -12,7 +12,14 @@ function normalizeDay(value) {
 }
 function el(tag, value) { const n = document.createElement(tag); if (value !== undefined) n.textContent = value; return n; }
 function button(label, action) { const n = el("button", label); n.type = "button"; n.addEventListener("click", action); return n; }
-function notice(message, error = false) { $("notice").textContent = message; $("notice").classList.toggle("error", error); if ($("drawer").open) $("editor-error").textContent = error ? message : ""; }
+function notice(message, error = false) {
+    if ($("drawer").open && error) {
+        $("editor-error").textContent = message;
+        return;
+    }
+    $("notice").textContent = message;
+    $("notice").classList.toggle("error", error);
+}
 async function request(path, method = "GET", body) {
     const response = await fetch(path, {method, ...(body === undefined ? {} : {headers: {"Content-Type":"application/json"}, body: JSON.stringify(body)})});
     if (!response.ok) {
@@ -93,7 +100,7 @@ function openEditor(record = null) {
 }
 function closeEditor() {
     if (busy || !canDiscard()) return;
-    dirty = false; editing = null; $("drawer").close();
+    dirty = false; editing = null; $("editor-error").textContent = ""; $("drawer").close();
 }
 function fill(record = null) {
     editing = record ? record.id : null;
@@ -143,9 +150,10 @@ function initialize() {
     $("editor").addEventListener("input",()=>{dirty=true;});
     $("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
     $("editor").addEventListener("submit",event=>{event.preventDefault();run(async()=>{
+        $("editor-error").textContent = "";
         const record=recordFromForm();
         await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
-        dirty=false; editing=null; $("drawer").close(); notice("Saved "+record.name); await refresh();
+        dirty=false; editing=null; $("editor-error").textContent = ""; $("drawer").close(); notice("Saved "+record.name); await refresh();
     });});
     window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
     run(async()=>{await refresh();notice("Catalog loaded.");});
