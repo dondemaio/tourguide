@@ -32,6 +32,7 @@ function element(tag, text) {
 }
 async function request(url, options) {
     const response = await fetch(url, options);
+    if (response.status === 204) return null;
     const data = await response.json();
     if (!response.ok) {
         throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
@@ -151,9 +152,8 @@ function display(data) {
         } catch {}
     }
 }
-async function loadPlan() {
-    const plan = await request("/api/plans/default");
-    const destinations = await request("/api/destinations");
+function previewPlan(plan) {
+    const destinations = catalog;
     const byId = new Map(destinations.map(record => [record.id, record]));
     const preview = $("preview");
     preview.replaceChildren();
@@ -175,7 +175,8 @@ async function calculate() {
     $("calculate").disabled = true;
     status("Calculating route…");
     try {
-        const plan = await loadPlan();
+        const plan = readEditor();
+        previewPlan(plan);
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
         status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
@@ -185,9 +186,167 @@ async function calculate() {
         $("calculate").disabled = false;
     }
 }
+
+let catalog = [], saved = [], active = null, working = null, dirty = false;
+const clone = value => JSON.parse(JSON.stringify(value));
+function field(parent, label, value, change, type = "text") {
+    const wrapper = element("label", label + " ");
+    const input = document.createElement("input");
+    input.type = type;
+    if (type === "checkbox") input.checked = value;
+    else input.value = value ?? "";
+    input.addEventListener("input", () => {
+        change(type === "checkbox" ? input.checked : type === "number" ? input.valueAsNumber : input.value);
+        changed();
+    });
+    wrapper.append(input);
+    parent.append(wrapper, document.createTextNode(" "));
+    return input;
+}
+function changed() {
+    dirty = true;
+    status("Route definition changed. Any displayed result is from a previous calculation.");
+}
+function allowDiscard() {
+    return !dirty || confirm("Discard unsaved route changes?");
+}
+function blankPlan() {
+    const day = new Date().toLocaleDateString("sv-SE");
+    return {timezone: "Europe/Zurich", start: {location: "", time_window: [day+"T08:00", day+"T08:00"]},
+        end: {location: "", time_window: [day+"T18:00", day+"T23:00"]}, stops: []};
+}
+function choose(key) {
+    const record = saved.find(p => p.id === key);
+    active = record?.id ?? null;
+    working = clone(record?.plan ?? blankPlan());
+    $("plan-name").value = record?.name ?? "";
+    $("timezone").value = working.timezone;
+    $("saved-plan").value = active ?? "";
+    dirty = false;
+    renderEditor();
+    previewPlan(working);
+    status("Plan loaded. Calculate to update results.");
+}
+function renderEditor() {
+    const endpoints = $("endpoints");
+    endpoints.replaceChildren();
+    for (const role of ["start", "end"]) {
+        const node = working[role];
+        const row = document.createElement("fieldset");
+        row.append(element("legend", role === "start" ? "Start" : "End"));
+        field(row, "Location", node.location, v => {node.location = v;});
+        const select = document.createElement("select");
+        select.append(new Option("Use catalog location…", ""));
+        for (const d of catalog.filter(d => !d.draft && d.location)) select.append(new Option(d.name, d.id));
+        select.onchange = () => {
+            const d = catalog.find(d => d.id === select.value);
+            if (d) {node.location = d.location; node.name = d.name; changed(); renderEditor();}
+        };
+        row.append(select);
+        field(row, "Earliest (ISO)", node.time_window[0], v => {node.time_window[0] = v;});
+        field(row, "Latest (ISO)", node.time_window[1], v => {node.time_window[1] = v;});
+        if (role === "end") {
+            const copy = element("button", "Use start location");
+            copy.onclick = () => {node.location = working.start.location; delete node.name; changed(); renderEditor();};
+            row.append(copy);
+        }
+        endpoints.append(row);
+    }
+    const visits = $("visit-editor");
+    visits.replaceChildren();
+    working.stops.forEach((visit, i) => {
+        const row = document.createElement("fieldset");
+        const d = catalog.find(d => d.id === visit.destination_id);
+        row.append(element("legend", d?.name ?? visit.destination_id + " (missing)"));
+        field(row, "Minutes", visit.service_minutes ?? 0, v => {visit.service_minutes = v;}, "number");
+        field(row, "Required", visit.required !== false, v => {
+            visit.required = v;
+            if (v) delete visit.priority;
+            renderEditor();
+        }, "checkbox");
+        if (visit.required === false) field(row, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");
+        const hours = document.createElement("textarea");
+        hours.placeholder = "Opening-hours override (JSON; blank uses catalog)";
+        hours.setAttribute("aria-label", "Opening-hours override");
+        hours.value = visit.opening_hours === undefined ? "" : JSON.stringify(visit.opening_hours);
+        hours.oninput = () => {visit._hours = hours.value; changed();};
+        if (visit._hours !== undefined) hours.value = visit._hours;
+        const remove = element("button", "Remove");
+        remove.onclick = () => {working.stops.splice(i, 1); changed(); renderEditor();};
+        row.append(hours, remove);
+        visits.append(row);
+    });
+    $("delete-plan").disabled = !active;
+    $("duplicate-plan").disabled = !working;
+}
+function readEditor() {
+    const plan = clone(working);
+    plan.timezone = $("timezone").value.trim();
+    for (const visit of plan.stops) {
+        if (visit._hours !== undefined) {
+            if (visit._hours.trim()) visit.opening_hours = JSON.parse(visit._hours);
+            else delete visit.opening_hours;
+            delete visit._hours;
+        }
+    }
+    return plan;
+}
+function filterCatalog() {
+    const q = $("destination-search").value.toLowerCase();
+    $("destination-choice").replaceChildren();
+    for (const d of catalog.filter(d => !d.draft && d.location && (d.name+" "+d.location).toLowerCase().includes(q)))
+        $("destination-choice").append(new Option(d.name, d.id));
+}
+async function refreshPlans() {
+    saved = await request("/api/plans");
+    $("saved-plan").replaceChildren(new Option("Unsaved plan", ""));
+    for (const p of saved) $("saved-plan").append(new Option(p.name, p.id));
+}
+function editorError(error) { $("editor-status").textContent = error.message; }
+async function mutate(action) {
+    const buttons = [...$("editor").querySelectorAll("button, input, select, textarea")];
+    const states = buttons.map(b => b.disabled);
+    buttons.forEach(b => b.disabled = true);
+    $("calculate").disabled = true;
+    try {await action();} catch (error) {editorError(error);}
+    finally {buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false;}
+}
+$("saved-plan").onchange = () => {
+    if (allowDiscard()) choose($("saved-plan").value);
+    else $("saved-plan").value = active ?? "";
+};
+$("new-plan").onclick = () => {if (allowDiscard()) choose("");};
+$("duplicate-plan").onclick = () => {
+    active = null;
+    $("saved-plan").value = "";
+    $("plan-name").value += " (copy)";
+    changed(); renderEditor();
+};
+$("delete-plan").onclick = () => {
+    if (!active || !confirm("Delete saved plan?")) return;
+    mutate(async () => {await request("/api/plans/"+encodeURIComponent(active), {method:"DELETE"}); await refreshPlans(); choose(saved[0]?.id);});
+};
+$("save-plan").onclick = () => mutate(async () => {
+    const result = await request("/api/plans"+(active ? "/"+encodeURIComponent(active) : ""), {
+        method: active ? "PUT" : "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({name:$("plan-name").value, plan:readEditor()})
+    });
+    await refreshPlans(); choose(result.id); $("editor-status").textContent = "Saved.";
+});
+$("destination-search").oninput = filterCatalog;
+$("add-visit").onclick = () => {
+    const id = $("destination-choice").value;
+    if (id) {working.stops.push({destination_id:id, service_minutes:15}); changed(); renderEditor();}
+};
+$("timezone").oninput = changed;
+$("plan-name").oninput = changed;
+window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
 initializeMap();
 $("calculate").addEventListener("click", calculate);
-loadPlan().then(() => {$("calculate").disabled = false;}).catch(error => {
-    status("Could not load configured plan: " + error.message, true);
+(async () => {
+    catalog = await request("/api/destinations");
+    filterCatalog();
+    await refreshPlans();
+    choose(saved[0]?.id);
     $("calculate").disabled = false;
-});
+})().catch(error => status("Could not load plans: "+error.message, true));
