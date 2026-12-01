@@ -86,3 +86,33 @@ def test_application_restart(tmp_path):
     app = Application.from_files(config, legacy, plan)
     app.add_destination({"id": "a", "name": "Museum", "draft": True})
     assert Application.from_files(config, legacy, plan).get_destination("a")["name"] == "Museum"
+
+
+def test_yaml_provenance_dates(tmp_path):
+    from destination_exchange import review_import, commit_import
+    legacy = YamlDestinationRepository(tmp_path / "destinations.yaml")
+    content = """- id: a
+  name: Museum
+  draft: true
+  provenance:
+    imported_at: 2026-12-01
+    nested:
+      - timestamp: 2026-12-01T12:30:00Z
+"""
+    legacy.path.write_text(content)
+    repo = SqliteDestinationRepository(tmp_path / "catalog.db", legacy)
+    expected = {"imported_at": "2026-12-01",
+                "nested": [{"timestamp": "2026-12-01T12:30:00+00:00"}]}
+    assert repo.get("a")["provenance"] == expected
+    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    assert commit_import(candidates, [0], repo)[0].status == "added"
+    assert repo.get("b")["provenance"] == expected
+
+
+@pytest.mark.parametrize("value", [float("nan"), {1: "value"}, {"a", "b"}, b"bytes"])
+def test_unsupported_provenance_rejected(tmp_path, value):
+    repo = SqliteDestinationRepository(tmp_path / "catalog.db")
+    with pytest.raises(ValueError, match="JSON-compatible"):
+        repo.add({"id": "a", "name": "Museum", "draft": True,
+                  "provenance": {"value": value}})
+    assert repo.list() == []
