@@ -6,6 +6,7 @@ import yaml
 
 from destination_exchange import review_import, commit_import, export_destinations
 from destinations import YamlDestinationRepository
+from sqlite_destinations import SqliteDestinationRepository
 from route_service import calculate_route, render_route
 from requests.exceptions import RequestException
 
@@ -20,10 +21,12 @@ class Application:
         self.lock = RLock()
 
     @classmethod
-    def from_files(cls, config_path, destinations_path, plan_path):
+    def from_files(cls, config_path, destinations_path, plan_path, database_path=None):
         with open(config_path, encoding="utf-8") as stream:
             config = yaml.safe_load(stream)
-        return cls(YamlDestinationRepository(destinations_path), config, plan_path)
+        database_path = database_path or Path(destinations_path).with_name('tourguide.db')
+        repository = SqliteDestinationRepository(database_path, YamlDestinationRepository(destinations_path))
+        return cls(repository, config, plan_path)
 
     def default_plan(self):
         with self.plan_path.open(encoding="utf-8") as stream:
