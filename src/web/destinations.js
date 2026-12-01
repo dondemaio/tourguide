@@ -150,10 +150,18 @@ function scheduleRow(kind, rule={}) {
 function fillHours(rules) {
     for(const id of ["hours","recurring","dates"]) $(id).replaceChildren();
     for(const day of days) $("hours").append(scheduleRow("weekly",{day,times:rules.filter(r=>!r.date && !r.week_of_month && r.days.some(d=>normalizeDay(d)===day)).flatMap(r=>r.times)}));
+    const recurring = new Map();
     for(const rule of rules) {
         if(rule.date) $("dates").append(scheduleRow("date",rule));
-        else if(rule.week_of_month) for(const day of rule.days) $("recurring").append(scheduleRow("recurring",{...rule,day:normalizeDay(day)}));
+        else if(rule.week_of_month) {
+            for(const day of new Set(rule.days.map(normalizeDay))) {
+                const key = JSON.stringify([day, rule.week_of_month]);
+                if(!recurring.has(key)) recurring.set(key,{day,week_of_month:rule.week_of_month,times:[]});
+                recurring.get(key).times.push(...rule.times);
+            }
+        }
     }
+    for(const rule of recurring.values()) $("recurring").append(scheduleRow("recurring",rule));
 }
 function collectHours() {
     let valid=true;const rules=[],keys=new Set();
