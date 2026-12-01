@@ -2,6 +2,14 @@
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const dayAliases = [
+    ["mon", "monday"], ["tue", "tues", "tuesday"],
+    ["wed", "wednesday"], ["thu", "thur", "thurs", "thursday"],
+    ["fri", "friday"], ["sat", "saturday"], ["sun", "sunday"]
+];
+function normalizeDay(value) {
+    return days[dayAliases.findIndex(aliases => aliases.includes(String(value).trim().toLowerCase()))];
+}
 function el(tag, value) { const n = document.createElement(tag); if (value !== undefined) n.textContent = value; return n; }
 function button(label, action) { const n = el("button", label); n.type = "button"; n.addEventListener("click", action); return n; }
 function notice(message, error = false) { $("notice").textContent = message; $("notice").classList.toggle("error", error); if ($("drawer").open) $("editor-error").textContent = error ? message : ""; }
@@ -69,7 +77,7 @@ function addRule(rule = {}) {
     const date = input("date",rule.date), week = input("number",rule.week_of_month), times = input("text",(rule.times || []).join(", "));
     date.className = "date"; week.className = "week"; week.min = 1; week.max = 5; times.className = "times"; times.placeholder = "09:00-12:00, 13:00-17:00";
     const weekdays = el("div"); weekdays.className = "days";
-    for (const day of days) { const box = checkbox((rule.days || []).some(value => String(value).trim().slice(0,3).toLowerCase() === day.toLowerCase()),day,() => {dirty = true;}); box.value = day; weekdays.append(field(day,box)); }
+    for (const day of days) { const box = checkbox((rule.days || []).some(value => normalizeDay(value) === day),day,() => {dirty = true;}); box.value = day; weekdays.append(field(day,box)); }
     row.append(el("p","Weekdays (or use a specific date)"),weekdays,field("Specific date",date),field("Week of month (optional)",week),field("Time intervals",times),button("Remove rule",() => {row.remove(); dirty = true;}));
     $("hours").append(row);
 }
