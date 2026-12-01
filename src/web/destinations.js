@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
+let catalogScroll = 0, returnRecord = null;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const dayAliases = [
     ["mon", "monday"], ["tue", "tues", "tuesday"],
@@ -13,7 +14,7 @@ function normalizeDay(value) {
 function el(tag, value) { const n = document.createElement(tag); if (value !== undefined) n.textContent = value; return n; }
 function button(label, action) { const n = el("button", label); n.type = "button"; n.addEventListener("click", action); return n; }
 function notice(message, error = false) {
-    if ($("drawer").open && error) {
+    if (!$("editor-view").hidden && error) {
         $("editor-error").textContent = message;
         return;
     }
@@ -59,7 +60,7 @@ function drawRecords() {
     for (const record of visible) {
         const row = el("tr"), name = el("td"), actions = el("td");
         name.append(el("strong",record.name),el("br"),el("small",record.id));
-        actions.className = "row-actions";
+        actions.className = "row-actions"; row.dataset.recordId = record.id;
         actions.append(iconButton("Edit " + record.name, "M12 20h9M16 4l4 4M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-4 1z", () => openEditor(record)),
             iconButton("Delete " + record.name, "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7", () => remove(record)));
         for (const control of actions.children) control.disabled = busy;
@@ -85,7 +86,8 @@ function addRule(rule = {}) {
     date.className = "date"; week.className = "week"; week.min = 1; week.max = 5; times.className = "times"; times.placeholder = "09:00-12:00, 13:00-17:00";
     const weekdays = el("div"); weekdays.className = "days";
     for (const day of days) { const box = checkbox((rule.days || []).some(value => normalizeDay(value) === day),day,() => {dirty = true;}); box.value = day; weekdays.append(field(day,box)); }
-    row.append(el("p","Weekdays (or use a specific date)"),weekdays,field("Specific date",date),field("Week of month (optional)",week),field("Time intervals",times),button("Remove rule",() => {row.remove(); dirty = true;}));
+    const dayField = el("div"); dayField.append(el("p","Weekdays (or use a specific date)"),weekdays);
+    row.append(dayField,field("Specific date",date),field("Week of month (optional)",week),field("Time intervals",times),button("Remove rule",() => {row.remove(); dirty = true;}));
     $("hours").append(row);
 }
 function newId() {
@@ -96,15 +98,28 @@ function newId() {
 function openEditor(record = null) {
     if (busy || !canDiscard()) return;
     fill(record); $("editor-error").textContent = "";
-    $("drawer").showModal(); $("name").focus();
+    catalogScroll = window.scrollY; returnRecord = record?.id ?? null;
+    $("advanced").open = false;
+    $("catalog-view").hidden = true; $("editor-view").hidden = false;
+    window.scrollTo(0,0); $("name").focus({preventScroll:true});
 }
 function closeEditor() {
     if (busy || !canDiscard()) return;
-    dirty = false; editing = null; $("editor-error").textContent = ""; $("drawer").close();
+    showCatalog();
+}
+function showCatalog() {
+    dirty = false; editing = null; $("editor-error").textContent = "";
+    $("editor-view").hidden = true; $("catalog-view").hidden = false;
+    requestAnimationFrame(() => {
+        if ($("catalog-view").hidden) return;
+        const row = [...$("records").children].find(n => n.dataset.recordId === returnRecord);
+        (row?.querySelector("button") || $("new")).focus({preventScroll:true});
+        window.scrollTo(0,catalogScroll);
+    });
 }
 function fill(record = null) {
     editing = record ? record.id : null;
-    $("editor-title").textContent = record ? "Edit destination" : "New destination";
+    $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
     $("record-id").value = record?.id || newId();
     $("record-id").readOnly = !!record;
     for (const key of ["name","location","website"]) $(key).value = record?.[key] || "";
@@ -136,24 +151,24 @@ function recordFromForm() {
 function remove(record) {
     if (!confirm("Delete " + record.name + "? Plans referencing this destination may stop working.")) return;
     if (editing === record.id && !canDiscard()) return;
-    run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); if (editing === record.id) {dirty = false; editing = null; $("drawer").close();} notice("Deleted " + record.name); await refresh();});
+    run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
 function initialize() {
-    const required = ["notice","search","new","reload","close","cancel","drawer","editor","add-hours","records","count","record-id","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-hours","records","count","record-id","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
     $("search").addEventListener("input",drawRecords);
     $("new").addEventListener("click",()=>openEditor());
     $("reload").addEventListener("click",()=>run(async()=>{await refresh();notice("Catalog loaded.");}));
     for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
-    $("drawer").addEventListener("cancel",event=>{event.preventDefault();closeEditor();});
+    document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
     $("editor").addEventListener("input",()=>{dirty=true;});
     $("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
     $("editor").addEventListener("submit",event=>{event.preventDefault();run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
         await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
-        dirty=false; editing=null; $("editor-error").textContent = ""; $("drawer").close(); notice("Saved "+record.name); await refresh();
+        returnRecord = record.id; showCatalog(); notice("Saved "+record.name); await refresh();
     });});
     window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
     run(async()=>{await refresh();notice("Catalog loaded.");});
