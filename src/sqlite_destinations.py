@@ -10,12 +10,12 @@ from destinations import validate_destination, validate_completeness, destinatio
 class SqliteDestinationRepository:
     """Persistent catalog, independent of the disposable provider cache."""
 
-    def __init__(self, path, legacy_repository=None):
+    def __init__(self, path, legacy_repository=None, legacy_plan=None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction(write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            migrate(db, version, legacy_repository, self._insert)
+            migrate(db, version, legacy_repository, self._insert, legacy_plan)
 
     @contextmanager
     def _transaction(self, write=False):
@@ -93,5 +93,7 @@ class SqliteDestinationRepository:
 
     def delete(self, destination_id):
         with self._transaction(write=True) as db:
+            if db.execute("SELECT 1 FROM route_visits WHERE destination_id=?", (destination_id,)).fetchone():
+                raise ValueError("Destination is referenced by a saved route plan")
             if not db.execute("DELETE FROM destinations WHERE id=?", (destination_id,)).rowcount:
                 raise ValueError(f"Unknown destination: {destination_id}")
