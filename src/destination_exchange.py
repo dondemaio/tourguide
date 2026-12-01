@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 import yaml
 
-from destinations import validate_destination
+from destinations import destination_name_key, validate_destination, validate_completeness
 
 
-FIELDS = ("name", "address", "website", "opening hours", "notes")
+FIELDS = ("name", "address", "website", "opening hours", "notes", "draft")
 _CSV_LOCK = Lock()
 MAX_INPUT = 2_000_000
 
@@ -65,6 +65,9 @@ def parse_csv_candidates(text):
                     record["location"] = values["address"]
                 if values.get("website"):
                     record["website"] = values["website"]
+                record["draft"] = True
+                if values.get("notes"):
+                    record["notes"] = values["notes"]
                 record["provenance"] = {"candidate": values}
                 records.append(record)
             return records
@@ -87,12 +90,13 @@ def _review_records(records, repository):
             if isinstance(raw, Exception):
                 raise raw
             record = validate_destination(raw)
+            validate_completeness(record)
             key = record["id"]
             if key in seen:
                 status = "duplicate_in_import"
             elif key in existing:
                 status = "identical" if record == existing[key] else "conflict"
-            elif any(record["name"].strip().casefold() == other["name"].strip().casefold()
+            elif any(destination_name_key(record["name"]) == destination_name_key(other["name"])
                      or (record.get("location") and record["location"] == other.get("location"))
                      for other in existing.values()):
                 status = "potential_duplicate"
@@ -156,7 +160,7 @@ def export_destinations(repository, format, ids=None):
             )
         row = {"name": record["name"], "address": record.get("location", ""),
                "website": record.get("website", ""), "opening hours": hours,
-               "notes": candidate.get("notes", "")}
+               "notes": record.get("notes", candidate.get("notes", "")), "draft": str(record.get("draft", False)).lower()}
         writer.writerow({key: "'" + value if (value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))) else value
                          for key, value in row.items()})
     return stream.getvalue()

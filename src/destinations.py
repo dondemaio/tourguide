@@ -24,7 +24,7 @@ def validate_destination(record):
             raise ValueError(f"Invalid destination {key}")
     if "opening_hours" in record:
         opening_hours_to_time_windows(record["opening_hours"], date(2026, 1, 1))
-    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance"}:
+    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance", "draft", "notes"}:
         raise ValueError("Unknown destination fields")
     if "provider_ids" in record and (not isinstance(record["provider_ids"], dict)
             or any(not isinstance(k, str) or not isinstance(v, str)
@@ -40,7 +40,31 @@ def validate_destination(record):
         candidate = provenance.get("candidate", {})
         if not isinstance(candidate, dict) or any(not isinstance(v, str) for v in candidate.values()):
             raise ValueError("candidate provenance must contain string values")
+    if type(record.get("draft", False)) is not bool:
+        raise ValueError("draft must be a boolean")
+    if "notes" in record and not isinstance(record["notes"], str):
+        raise ValueError("notes must be a string")
     return deepcopy(record)
+
+
+def validate_completeness(record):
+    if not record.get("draft", False):
+        if not record.get("location"):
+            raise ValueError("A location is required for regular destinations")
+        if not any(rule["times"] for rule in record.get("opening_hours", [])):
+            raise ValueError("At least one opening interval is required for regular destinations")
+
+
+
+def destination_name_key(name):
+    return name.strip().casefold()
+
+
+def require_unique_name(record, records):
+    if any(existing["id"] != record["id"]
+           and destination_name_key(existing["name"]) == destination_name_key(record["name"])
+           for existing in records):
+        raise ValueError(f"A destination with this name already exists: {record['name']}")
 
 
 class DestinationRepository(Protocol):
@@ -76,19 +100,23 @@ class YamlDestinationRepository:
 
     def add(self, record):
         record = validate_destination(record)
+        validate_completeness(record)
         records = self.list()
         if any(existing["id"] == record["id"] for existing in records):
             raise ValueError(f"Destination already exists: {record['id']}")
+        require_unique_name(record, records)
         records.append(record)
         self._write(records)
 
     def replace(self, destination_id, record):
         record = validate_destination(record)
+        validate_completeness(record)
         if record["id"] != destination_id:
             raise ValueError("Destination ID cannot change")
         records = self.list()
         for index, existing in enumerate(records):
             if existing["id"] == destination_id:
+                require_unique_name(record, records)
                 records[index] = record
                 self._write(records)
                 return
@@ -127,10 +155,13 @@ def resolve_plan(plan, repository: DestinationRepository):
         if key not in records:
             raise ValueError(f"Unknown destination: {key}")
         destination = deepcopy(records[key])
+        if destination.get("draft", False):
+            raise ValueError(f"Draft destination cannot be planned: {destination['name']}")
         if not destination.get("location"):
             raise ValueError(f"Destination {destination['id']} has no location")
         if set(visit) - {"destination_id", "service_minutes", "opening_hours", "required", "priority"}:
             raise ValueError("Unknown visit fields")
+        destination.setdefault("opening_hours", [])
         destination.update({key: value for key, value in visit.items() if key != "destination_id"})
         stops.append(destination)
     resolved["stops"] = stops
