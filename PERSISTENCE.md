@@ -21,8 +21,10 @@ increment the version only after success. Unknown versions are rejected.
 
 On first startup only, the catalog imports data/destinations.yaml (TOURGUIDE_DESTINATIONS).
 The source remains unchanged. Duplicate IDs or names abort the transaction; correct the source
-and retry. Subsequent starts never reimport the source. The default route definition remains
-YAML until saved plans are implemented. YAML and CSV exchange remain supported.
+and retry. Subsequent starts never reimport the source. Schema version 2 imports the existing waypoints.yaml once as Imported route.
+Subsequent starts read saved plans from SQLite. Missing destination references abort migration.
+TOURGUIDE_PLAN and CLI --waypoints select the legacy migration source only.
+Route definitions are JSON with relational destination references; deletion of referenced destinations is blocked. YAML and CSV exchange remain supported.
 
 ## Backup and recovery
 
