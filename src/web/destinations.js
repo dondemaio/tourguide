@@ -39,9 +39,12 @@ async function run(action) {
     try { await action(); } catch (error) { notice(error.message, true); }
     finally { controls.forEach(n => n.disabled = false); busy = false; drawRecords(); if (!$("editor-view").hidden) validateName(); }
 }
+function destinationNotes(record) {
+    return record?.notes ?? record?.provenance?.candidate?.notes ?? "";
+}
 function filtered() {
     const query = $("search").value.trim().toLocaleLowerCase();
-    return records.filter(r => $("status-filter").value === "all" || ( $("status-filter").value === "draft") === !!r.draft).filter(r => [r.name,r.location,r.notes,...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
+    return records.filter(r => $("status-filter").value === "all" || ( $("status-filter").value === "draft") === !!r.draft).filter(r => [r.name,r.location,destinationNotes(r),...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
         .sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 function checkbox(checked, label, action) {
@@ -228,7 +231,8 @@ function fill(record = null) {
     editing = record ? record.id : null;
     $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
     editorId = record?.id || newId();
-    for (const key of ["name","location","website","notes"]) $(key).value = record?.[key] || "";
+    for (const key of ["name","location","website"]) $(key).value = record?.[key] || "";
+    $("notes").value = destinationNotes(record);
     $("tags").value = (record?.tags || []).join("\n");
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
     $("provenance").value = record?.provenance ? JSON.stringify(record.provenance,null,2) : "";
@@ -249,7 +253,7 @@ function preview(record, index) {
     trigger.setAttribute("aria-expanded","false");
     details.append(el("strong",record.name),el("p","Location: " + (record.location || "Not specified")),
         el("p","Website: " + (record.website || "Not specified")),el("p","Tags: " + ((record.tags || []).join(", ") || "None")));
-    details.append(el("p","Status: "+(record.draft?"Draft":"Regular")),el("p","Notes: "+(record.notes || "None")),el("strong","Opening hours"));
+    details.append(el("p","Status: "+(record.draft?"Draft":"Regular")),el("p","Notes: "+(destinationNotes(record) || "None")),el("strong","Opening hours"));
     if (!record.opening_hours?.length) details.append(el("p","Not specified"));
     for (const rule of record.opening_hours || []) {
         details.append(el("p",(rule.date || (rule.days || []).join(", ")) +
