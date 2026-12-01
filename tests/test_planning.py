@@ -51,10 +51,10 @@ def test_first_saturday():
     assert opening_hours_to_time_windows(hours, date(2026, 11, 14)) == []
 
 
-def test_overlapping_windows_merged():
+def test_overlapping_windows_rejected():
     hours = [{"days": ["Mon"], "times": ["10:00-12:00", "09:00-11:00"]}]
-    assert opening_hours_to_time_windows(hours, date(2026, 11, 23)) == [
-        ["2026-11-23T09:00", "2026-11-23T12:00"]]
+    with pytest.raises(ValueError, match="Overlapping"):
+        opening_hours_to_time_windows(hours, date(2026, 11, 23))
 
 
 def test_invalid_hours_on_other_day_rejected():
