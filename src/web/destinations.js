@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
+let editorId = null;
 let catalogScroll = 0, returnRecord = null;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const dayAliases = [
@@ -36,11 +37,11 @@ async function run(action) {
     const controls = [...document.querySelectorAll("button,input,textarea,select")].filter(n => !n.disabled);
     controls.forEach(n => n.disabled = true);
     try { await action(); } catch (error) { notice(error.message, true); }
-    finally { controls.forEach(n => n.disabled = false); busy = false; drawRecords(); $("record-id").readOnly = editing !== null; }
+    finally { controls.forEach(n => n.disabled = false); busy = false; drawRecords(); if (!$("editor-view").hidden) validateName(); }
 }
 function filtered() {
     const query = $("search").value.trim().toLocaleLowerCase();
-    return records.filter(r => [r.name,r.id,r.location,...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
+    return records.filter(r => [r.name,r.location,...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
         .sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 function checkbox(checked, label, action) {
@@ -59,7 +60,7 @@ function drawRecords() {
     const visible = filtered(); $("records").replaceChildren();
     for (const record of visible) {
         const row = el("tr"), name = el("td"), actions = el("td");
-        name.append(el("strong",record.name),el("br"),el("small",record.id));
+        name.append(el("strong",record.name));
         actions.className = "row-actions"; row.dataset.recordId = record.id;
         actions.append(iconButton("Edit " + record.name, "M12 20h9M16 4l4 4M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-4 1z", () => openEditor(record)),
             iconButton("Delete " + record.name, "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7", () => remove(record)));
@@ -101,6 +102,7 @@ function openEditor(record = null) {
     catalogScroll = window.scrollY; returnRecord = record?.id ?? null;
     $("advanced").open = false;
     $("catalog-view").hidden = true; $("editor-view").hidden = false;
+    validateName();
     window.scrollTo(0,0); $("name").focus({preventScroll:true});
 }
 function closeEditor() {
@@ -120,8 +122,7 @@ function showCatalog() {
 function fill(record = null) {
     editing = record ? record.id : null;
     $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
-    $("record-id").value = record?.id || newId();
-    $("record-id").readOnly = !!record;
+    editorId = record?.id || newId();
     for (const key of ["name","location","website"]) $(key).value = record?.[key] || "";
     $("tags").value = (record?.tags || []).join("\n");
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
@@ -129,8 +130,50 @@ function fill(record = null) {
     $("hours").replaceChildren(); for (const rule of record?.opening_hours || []) addRule(rule);
     dirty = false;
 }
+function nameKey(value) {
+    return value.trim().toLowerCase().replace(/ß/g,"ss").replace(/ς/g,"σ");
+}
+function preview(record, index) {
+    const item = el("div"); item.className = "name-match";
+    const trigger = button(record.name + " — " + (record.location || "No location"), () => {
+        item.classList.toggle("expanded");
+        trigger.setAttribute("aria-expanded", String(item.classList.contains("expanded")));
+    });
+    const details = el("div"); details.className = "match-preview"; details.id = "match-preview-" + index;
+    trigger.setAttribute("aria-describedby",details.id);
+    trigger.setAttribute("aria-expanded","false");
+    details.append(el("strong",record.name),el("p","Location: " + (record.location || "Not specified")),
+        el("p","Website: " + (record.website || "Not specified")),el("p","Tags: " + ((record.tags || []).join(", ") || "None")));
+    details.append(el("strong","Opening hours"));
+    if (!record.opening_hours?.length) details.append(el("p","Not specified"));
+    for (const rule of record.opening_hours || []) {
+        details.append(el("p",(rule.date || (rule.days || []).join(", ")) +
+            (rule.week_of_month ? " (week " + rule.week_of_month + ")" : "") + ": " +
+            ((rule.times || []).join(", ") || "Closed")));
+    }
+    item.append(trigger,details); return item;
+}
+function validateName() {
+    const key = nameKey($("name").value);
+    const others = records.filter(r => r.id !== editing);
+    const exact = key ? others.filter(r => nameKey(r.name) === key) : [];
+    const message = !key ? "Name is required." : exact.length ? "A destination with this name already exists." : "";
+    $("name-error").textContent = message;
+    $("name").setAttribute("aria-invalid",String(!!message));
+    $("name").setCustomValidity(message);
+    $("save").disabled = busy || !!message;
+    const matches = key ? others.filter(r => nameKey(r.name).includes(key) && !exact.includes(r))
+        .sort((a,b) => a.name.localeCompare(b.name)) : [];
+    const visible = [...exact,...matches].slice(0,8);
+    const panel = $("name-matches"); panel.replaceChildren(); panel.hidden = !visible.length;
+    if (visible.length) {
+        panel.append(el("small","Existing destinations (" + (exact.length + matches.length) + " matches; showing " + visible.length + ")"));
+        visible.forEach((record,index) => panel.append(preview(record,index)));
+    }
+    return !message;
+}
 function recordFromForm() {
-    const record = {id:$("record-id").value.trim(),name:$("name").value.trim()};
+    const record = {id:editorId,name:$("name").value.trim()};
     for (const key of ["location","website"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
     const tags = $("tags").value.split("\n").map(t => t.trim()).filter(Boolean); if (tags.length) record.tags = tags;
     for (const [id,key] of [["provider-ids","provider_ids"],["provenance","provenance"]]) if ($(id).value.trim()) {
@@ -154,7 +197,7 @@ function remove(record) {
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
 function initialize() {
-    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-hours","records","count","record-id","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-hours","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
     $("search").addEventListener("input",drawRecords);
@@ -162,9 +205,10 @@ function initialize() {
     $("reload").addEventListener("click",()=>run(async()=>{await refresh();notice("Catalog loaded.");}));
     for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
     document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
+    $("name").addEventListener("input",validateName);
     $("editor").addEventListener("input",()=>{dirty=true;});
     $("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
-    $("editor").addEventListener("submit",event=>{event.preventDefault();run(async()=>{
+    $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
         await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
