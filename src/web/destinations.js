@@ -279,7 +279,8 @@ function validateName() {
 }
 function recordFromForm() {
     const record = {id:editorId,name:$("name").value.trim(),draft:$("draft").checked};
-    for (const key of ["location","website","notes"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
+    for (const key of ["location","website"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
+    record.notes = $("notes").value.trim();
     const tags = $("tags").value.split("\n").map(t => t.trim()).filter(Boolean); if (tags.length) record.tags = tags;
     for (const [id,key] of [["provider-ids","provider_ids"],["provenance","provenance"]]) if ($(id).value.trim()) {
         const value = JSON.parse($(id).value); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(key + " must be a JSON object"); record[key] = value;
