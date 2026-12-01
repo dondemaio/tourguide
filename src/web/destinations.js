@@ -41,7 +41,7 @@ async function run(action) {
 }
 function filtered() {
     const query = $("search").value.trim().toLocaleLowerCase();
-    return records.filter(r => [r.name,r.location,...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
+    return records.filter(r => $("status-filter").value === "all" || ( $("status-filter").value === "draft") === !!r.draft).filter(r => [r.name,r.location,r.notes,...(r.tags || [])].join(" ").toLocaleLowerCase().includes(query))
         .sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 function checkbox(checked, label, action) {
@@ -60,7 +60,7 @@ function drawRecords() {
     const visible = filtered(); $("records").replaceChildren();
     for (const record of visible) {
         const row = el("tr"), name = el("td"), actions = el("td");
-        name.append(el("strong",record.name));
+        name.append(el("strong",record.name)); if (record.draft) { const badge=el("small","Draft"); badge.className="draft-badge"; name.append(badge); }
         actions.className = "row-actions"; row.dataset.recordId = record.id;
         actions.append(iconButton("Edit " + record.name, "M12 20h9M16 4l4 4M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-4 1z", () => openEditor(record)),
             iconButton("Delete " + record.name, "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7", () => remove(record)));
@@ -81,15 +81,112 @@ async function refresh() {
 function canDiscard() { return !dirty || confirm("Discard unsaved destination changes?"); }
 function field(label, input) { const n = el("label",label); n.append(input); return n; }
 function input(type, value) { const n = el("input"); n.type = type; n.value = value ?? ""; return n; }
-function addRule(rule = {}) {
-    const row = el("div"); row.className = "rule";
-    const date = input("date",rule.date), week = input("number",rule.week_of_month), times = input("text",(rule.times || []).join(", "));
-    date.className = "date"; week.className = "week"; week.min = 1; week.max = 5; times.className = "times"; times.placeholder = "09:00-12:00, 13:00-17:00";
-    const weekdays = el("div"); weekdays.className = "days";
-    for (const day of days) { const box = checkbox((rule.days || []).some(value => normalizeDay(value) === day),day,() => {dirty = true;}); box.value = day; weekdays.append(field(day,box)); }
-    const dayField = el("div"); dayField.append(el("p","Weekdays (or use a specific date)"),weekdays);
-    row.append(dayField,field("Specific date",date),field("Week of month (optional)",week),field("Time intervals",times),button("Remove rule",() => {row.remove(); dirty = true;}));
-    $("hours").append(row);
+function parseTime(value, end = false) {
+    const raw = value.trim();
+    let h, m;
+    if (/^\d{1,2}$/.test(raw)) { h = Number(raw); m = 0; }
+    else if (/^\d{3,4}$/.test(raw)) { h = Number(raw.slice(0,-2)); m = Number(raw.slice(-2)); }
+    else if (/^\d{1,2}:\d{2}$/.test(raw)) [h,m] = raw.split(":").map(Number);
+    else return null;
+    if (m > 59 || h > 24 || (h === 24 && (!end || m))) return null;
+    return h * 60 + m;
+}
+function clock(n) { return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0"); }
+function slot(row, value = "") {
+    const pair = el("span"); pair.className = "slot";
+    const [a,b] = value.split("-");
+    const from = input("text",a), to = input("text",b);
+    from.placeholder = "08:00"; to.placeholder = "12:00";
+    from.setAttribute("aria-label","From"); to.setAttribute("aria-label","To");
+    pair.append(from,el("span","–"),to,button("×",()=>{pair.remove();dirty=true;validateForm();}));
+    for (const [control,end] of [[from,false],[to,true]]) control.addEventListener("blur",()=>{
+        const n=parseTime(control.value,end); if(n!==null) control.value=clock(n);
+        const values=readSlots(row);
+        if(values.valid) for(const entry of values.entries) row.querySelector(".slots").append(entry.node);
+        validateForm();
+    });
+    row.querySelector(".slots").append(pair);
+    return from;
+}
+function readSlots(row) {
+    const entries=[...row.querySelectorAll(".slot")].map(node=>{
+        const [a,b]=node.querySelectorAll("input");
+        const start=parseTime(a.value), end=parseTime(b.value,true);
+        const valid=start!==null && end!==null && start<end;
+        a.setAttribute("aria-invalid",String(!valid)); b.setAttribute("aria-invalid",String(!valid));
+        return {node,start,end,valid};
+    }).sort((a,b)=>a.start-b.start);
+    return {entries,valid:entries.every(e=>e.valid)};
+}
+function setSlots(row,times) { row.querySelector(".slots").replaceChildren(); times.forEach(t=>slot(row,t)); }
+function select(values,value) {
+    const n=el("select"); for(const v of values){const o=el("option",String(v));o.value=v;n.append(o);} n.value=value;return n;
+}
+function scheduleRow(kind, rule={}) {
+    const row=el("div");row.className="schedule-row";row.dataset.kind=kind;
+    const heading=el("div");heading.className="schedule-heading";
+    if(kind==="weekly"){row.dataset.day=rule.day;heading.append(el("strong",rule.day));}
+    else if(kind==="recurring"){
+        const day=select(days,rule.day || days[0]),week=select([1,2,3,4,5],rule.week_of_month || 1);
+        day.className="exception-day";week.className="exception-week";heading.append(field("Weekday",day),field("Week of month",week));
+    } else {const date=input("date",rule.date);date.className="exception-date";heading.append(field("Date",date));}
+    const slots=el("div");slots.className="slots";
+    const actions=el("div");actions.className="schedule-actions";
+    actions.append(button("+",()=>{const control=slot(row);dirty=true;validateForm();control.focus();}));
+    if(kind==="weekly") {
+        const copy=el("details");const summary=el("summary","Copy to…");copy.append(summary);
+        const targets=days.filter(d=>d!==rule.day).map(d=>{const c=input("checkbox","");c.value=d;copy.append(field(d,c));return c;});
+        copy.append(button("Weekdays",()=>targets.forEach(c=>c.checked=days.indexOf(c.value)<5)),button("All days",()=>targets.forEach(c=>c.checked=true)),button("Apply",()=>{
+            const source=readSlots(row);if(!source.valid)return;
+            const times=source.entries.map(e=>clock(e.start)+"-"+clock(e.end));
+            const selected=[...$("hours").children].filter(r=>targets.some(c=>c.checked && c.value===r.dataset.day));
+            if(selected.some(r=>r.querySelector(".slot") && JSON.stringify(readSlots(r).entries.map(e=>clock(e.start)+"-"+clock(e.end)))!==JSON.stringify(times)) && !confirm("Replace existing opening hours on selected days?"))return;
+            selected.forEach(r=>setSlots(r,times));copy.open=false;dirty=true;validateForm();
+        }));actions.append(copy);
+    } else actions.append(button("Remove",()=>{row.remove();dirty=true;validateForm();}));
+    const message=el("div");message.className="schedule-message";
+    row.append(heading,slots,actions,message);setSlots(row,rule.times || []);return row;
+}
+function fillHours(rules) {
+    for(const id of ["hours","recurring","dates"]) $(id).replaceChildren();
+    for(const day of days) $("hours").append(scheduleRow("weekly",{day,times:rules.filter(r=>!r.date && !r.week_of_month && r.days.some(d=>normalizeDay(d)===day)).flatMap(r=>r.times)}));
+    for(const rule of rules) {
+        if(rule.date) $("dates").append(scheduleRow("date",rule));
+        else if(rule.week_of_month) for(const day of rule.days) $("recurring").append(scheduleRow("recurring",{...rule,day:normalizeDay(day)}));
+    }
+}
+function collectHours() {
+    let valid=true;const rules=[],keys=new Set();
+    for(const row of document.querySelectorAll(".schedule-row")){
+        const {entries,valid:complete}=readSlots(row),message=row.querySelector(".schedule-message");
+        message.replaceChildren();let error=!complete;
+        if(!complete)message.append(el("span","Enter a valid start and end (start before end)."));
+        if(complete){
+            if(!entries.length)message.append(el("span","Closed"));
+            const merged=[];let adjacent=false,overlap=false;
+            for(const e of entries){const last=merged.at(-1);if(last && e.start<=last.end){if(e.start<last.end)overlap=true;else adjacent=true;last.end=Math.max(last.end,e.end);}else merged.push({start:e.start,end:e.end});}
+            if(overlap || adjacent){error=overlap;message.append(el("span",overlap?"Intervals overlap.":"Intervals are adjacent."),button("Merge intervals",()=>{setSlots(row,merged.map(e=>clock(e.start)+"-"+clock(e.end)));dirty=true;validateForm();}));}
+        }
+        const times=complete?entries.map(e=>clock(e.start)+"-"+clock(e.end)):[];
+        let rule;
+        if(row.dataset.kind==="weekly")rule={days:[row.dataset.day],times};
+        else if(row.dataset.kind==="recurring")rule={days:[row.querySelector(".exception-day").value],week_of_month:Number(row.querySelector(".exception-week").value),times};
+        else {rule={date:row.querySelector(".exception-date").value,times};if(!rule.date){error=true;message.append(el("span","Date required."));}}
+        const key=rule.date || JSON.stringify([rule.days,rule.week_of_month]);
+        if(keys.has(key)){error=true;message.append(el("span","Duplicate exception."));}keys.add(key);
+        message.classList.toggle("error",error);valid=valid&&!error;rules.push(rule);
+    }
+    return {valid,rules};
+}
+function validateForm() {
+    const nameValid=!$("name").validationMessage;
+    const hours=collectHours();
+    const missingLocation=!$("draft").checked && !$("location").value.trim();
+    const missingHours=!$("draft").checked && !hours.rules.some(r=>r.times.length);
+    $("location").setCustomValidity(missingLocation?"Location is required for regular destinations.":"");
+    $("hours-error").textContent=missingHours?"At least one opening interval is required for regular destinations.":!hours.valid?"Correct the opening-hours errors above.":"";
+    const valid=nameValid && hours.valid && !missingLocation && !missingHours;
+    $("save").disabled=busy || !valid;return valid;
 }
 function newId() {
     if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -123,11 +220,11 @@ function fill(record = null) {
     editing = record ? record.id : null;
     $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
     editorId = record?.id || newId();
-    for (const key of ["name","location","website"]) $(key).value = record?.[key] || "";
+    for (const key of ["name","location","website","notes"]) $(key).value = record?.[key] || "";
     $("tags").value = (record?.tags || []).join("\n");
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
     $("provenance").value = record?.provenance ? JSON.stringify(record.provenance,null,2) : "";
-    $("hours").replaceChildren(); for (const rule of record?.opening_hours || []) addRule(rule);
+    $("draft").checked=!!record?.draft; fillHours(record?.opening_hours || []);
     dirty = false;
 }
 function nameKey(value) {
@@ -144,7 +241,7 @@ function preview(record, index) {
     trigger.setAttribute("aria-expanded","false");
     details.append(el("strong",record.name),el("p","Location: " + (record.location || "Not specified")),
         el("p","Website: " + (record.website || "Not specified")),el("p","Tags: " + ((record.tags || []).join(", ") || "None")));
-    details.append(el("strong","Opening hours"));
+    details.append(el("p","Status: "+(record.draft?"Draft":"Regular")),el("p","Notes: "+(record.notes || "None")),el("strong","Opening hours"));
     if (!record.opening_hours?.length) details.append(el("p","Not specified"));
     for (const rule of record.opening_hours || []) {
         details.append(el("p",(rule.date || (rule.days || []).join(", ")) +
@@ -170,24 +267,17 @@ function validateName() {
         panel.append(el("small","Existing destinations (" + (exact.length + matches.length) + " matches; showing " + visible.length + ")"));
         visible.forEach((record,index) => panel.append(preview(record,index)));
     }
-    return !message;
+    return validateForm();
 }
 function recordFromForm() {
-    const record = {id:editorId,name:$("name").value.trim()};
-    for (const key of ["location","website"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
+    const record = {id:editorId,name:$("name").value.trim(),draft:$("draft").checked};
+    for (const key of ["location","website","notes"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
     const tags = $("tags").value.split("\n").map(t => t.trim()).filter(Boolean); if (tags.length) record.tags = tags;
     for (const [id,key] of [["provider-ids","provider_ids"],["provenance","provenance"]]) if ($(id).value.trim()) {
         const value = JSON.parse($(id).value); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(key + " must be a JSON object"); record[key] = value;
     }
-    const hours = [...$("hours").children].map(row => {
-        const date = row.querySelector(".date").value, week = row.querySelector(".week").value;
-        const weekdays = [...row.querySelectorAll("input[type=checkbox]:checked")].map(n => n.value);
-        if (date && (weekdays.length || week)) throw new Error("Use either a date or weekdays with optional week of month.");
-        if (!date && !weekdays.length) throw new Error("Select weekdays or a date for every opening rule.");
-        return {...(date ? {date} : {days:weekdays}), ...(week ? {week_of_month:Number(week)} : {}), times:row.querySelector(".times").value.split(",").map(t=>t.trim()).filter(Boolean)};
-    });
+    record.opening_hours = collectHours().rules;
     const original = records.find(r => r.id === editing);
-    if (hours.length || original?.opening_hours?.length === 0) record.opening_hours = hours;
     if (!tags.length && original?.tags?.length === 0) record.tags = [];
     return record;
 }
@@ -197,17 +287,18 @@ function remove(record) {
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
 function initialize() {
-    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-hours","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
-    $("search").addEventListener("input",drawRecords);
+    $("search").addEventListener("input",drawRecords); $("status-filter").addEventListener("change",drawRecords);
     $("new").addEventListener("click",()=>openEditor());
     $("reload").addEventListener("click",()=>run(async()=>{await refresh();notice("Catalog loaded.");}));
     for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
     document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
     $("name").addEventListener("input",validateName);
-    $("editor").addEventListener("input",()=>{dirty=true;});
-    $("add-hours").addEventListener("click",()=>{addRule();dirty=true;});
+    $("editor").addEventListener("input",()=>{dirty=true;validateForm();});
+    $("editor").addEventListener("change",()=>{dirty=true;validateForm();});
+    for(const [id,kind,target] of [["add-recurring","recurring","recurring"],["add-date","date","dates"]]) $(id).addEventListener("click",()=>{$(target).append(scheduleRow(kind));dirty=true;validateForm();});
     $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
