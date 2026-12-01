@@ -102,7 +102,7 @@ function slot(row, value = "") {
     for (const [control,end] of [[from,false],[to,true]]) control.addEventListener("blur",()=>{
         const n=parseTime(control.value,end); if(n!==null) control.value=clock(n);
         const values=readSlots(row);
-        if(values.valid) for(const entry of values.entries) row.querySelector(".slots").append(entry.node);
+        if(values.valid && values.entries.some((entry,index)=>entry.node !== row.querySelectorAll(".slot")[index])) for(const entry of values.entries) row.querySelector(".slots").append(entry.node);
         validateForm();
     });
     row.querySelector(".slots").append(pair);
