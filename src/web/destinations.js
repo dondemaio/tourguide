@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
-let editorId = null;
+let editorId = null, scheduleEdited = false;
 let catalogScroll = 0, returnRecord = null;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const dayAliases = [
@@ -101,7 +101,7 @@ function slot(row, value = "") {
     const from = input("text",a), to = input("text",b);
     from.placeholder = "08:00"; to.placeholder = "12:00";
     from.setAttribute("aria-label","From"); to.setAttribute("aria-label","To");
-    pair.append(from,el("span","–"),to,button("×",()=>{pair.remove();dirty=true;validateForm();}));
+    pair.append(from,el("span","–"),to,button("×",()=>{pair.remove();dirty=true;scheduleEdited=true;validateForm();}));
     for (const [control,end] of [[from,false],[to,true]]) control.addEventListener("blur",()=>{
         const n=parseTime(control.value,end); if(n!==null) control.value=clock(n);
         const values=readSlots(row);
@@ -135,7 +135,7 @@ function scheduleRow(kind, rule={}) {
     } else {const date=input("date",rule.date);date.className="exception-date";heading.append(field("Date",date));}
     const slots=el("div");slots.className="slots";
     const actions=el("div");actions.className="schedule-actions";
-    actions.append(button("+",()=>{const control=slot(row);dirty=true;validateForm();control.focus();}));
+    actions.append(button("+",()=>{const control=slot(row);dirty=true;scheduleEdited=true;validateForm();control.focus();}));
     if(kind==="weekly") {
         const copy=el("details");const summary=el("summary","Copy to…");copy.append(summary);
         const targets=days.filter(d=>d!==rule.day).map(d=>{const c=input("checkbox","");c.value=d;copy.append(field(d,c));return c;});
@@ -144,9 +144,9 @@ function scheduleRow(kind, rule={}) {
             const times=source.entries.map(e=>clock(e.start)+"-"+clock(e.end));
             const selected=[...$("hours").children].filter(r=>targets.some(c=>c.checked && c.value===r.dataset.day));
             if(selected.some(r=>r.querySelector(".slot") && JSON.stringify(readSlots(r).entries.map(e=>clock(e.start)+"-"+clock(e.end)))!==JSON.stringify(times)) && !confirm("Replace existing opening hours on selected days?"))return;
-            selected.forEach(r=>setSlots(r,times));copy.open=false;dirty=true;validateForm();
+            selected.forEach(r=>setSlots(r,times));copy.open=false;dirty=true;scheduleEdited=true;validateForm();
         }));actions.append(copy);
-    } else actions.append(button("Remove",()=>{row.remove();dirty=true;validateForm();}));
+    } else actions.append(button("Remove",()=>{row.remove();dirty=true;scheduleEdited=true;validateForm();}));
     const message=el("div");message.className="schedule-message";
     row.append(heading,slots,actions,message);setSlots(row,rule.times || []);return row;
 }
@@ -176,7 +176,7 @@ function collectHours() {
             if(!entries.length)message.append(el("span","Closed"));
             const merged=[];let adjacent=false,overlap=false;
             for(const e of entries){const last=merged.at(-1);if(last && e.start<=last.end){if(e.start<last.end)overlap=true;else adjacent=true;last.end=Math.max(last.end,e.end);}else merged.push({start:e.start,end:e.end});}
-            if(overlap || adjacent){error=overlap;message.append(el("span",overlap?"Intervals overlap.":"Intervals are adjacent."),button("Merge intervals",()=>{setSlots(row,merged.map(e=>clock(e.start)+"-"+clock(e.end)));dirty=true;validateForm();}));}
+            if(overlap || adjacent){error=overlap;message.append(el("span",overlap?"Intervals overlap.":"Intervals are adjacent."),button("Merge intervals",()=>{setSlots(row,merged.map(e=>clock(e.start)+"-"+clock(e.end)));dirty=true;scheduleEdited=true;validateForm();}));}
         }
         const times=complete?entries.map(e=>clock(e.start)+"-"+clock(e.end)):[];
         let rule;
@@ -237,7 +237,7 @@ function fill(record = null) {
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
     $("provenance").value = record?.provenance ? JSON.stringify(record.provenance,null,2) : "";
     $("draft").checked=!!record?.draft; fillHours(record?.opening_hours || []);
-    dirty = false;
+    dirty = false; scheduleEdited = false;
 }
 function nameKey(value) {
     return value.trim().toLowerCase().replace(/ß/g,"ss").replace(/ς/g,"σ");
@@ -289,8 +289,10 @@ function recordFromForm() {
     for (const [id,key] of [["provider-ids","provider_ids"],["provenance","provenance"]]) if ($(id).value.trim()) {
         const value = JSON.parse($(id).value); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(key + " must be a JSON object"); record[key] = value;
     }
-    record.opening_hours = collectHours().rules;
     const original = records.find(r => r.id === editing);
+    if (!original || Object.hasOwn(original, "opening_hours") || scheduleEdited) {
+        record.opening_hours = collectHours().rules;
+    }
     if (!tags.length && original?.tags?.length === 0) record.tags = [];
     return record;
 }
@@ -309,9 +311,9 @@ function initialize() {
     for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
     document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
     $("name").addEventListener("input",validateName);
-    $("editor").addEventListener("input",()=>{dirty=true;validateForm();});
-    $("editor").addEventListener("change",()=>{dirty=true;validateForm();});
-    for(const [id,kind,target] of [["add-recurring","recurring","recurring"],["add-date","date","dates"]]) $(id).addEventListener("click",()=>{$(target).append(scheduleRow(kind));dirty=true;validateForm();});
+    $("editor").addEventListener("input",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
+    $("editor").addEventListener("change",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
+    for(const [id,kind,target] of [["add-recurring","recurring","recurring"],["add-date","date","dates"]]) $(id).addEventListener("click",()=>{$(target).append(scheduleRow(kind));dirty=true;scheduleEdited=true;validateForm();});
     $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
