@@ -40,3 +40,21 @@ def test_failed_migration_rolls_back(tmp_path):
         SqliteDestinationRepository(path, legacy)
     legacy.path.write_text("- {id: a, name: Museum}\n")
     assert SqliteDestinationRepository(path, legacy).list() == [{"id": "a", "name": "Museum"}]
+
+
+def test_unquoted_date_migration_and_import(tmp_path):
+    from destination_exchange import review_import, commit_import
+    legacy = YamlDestinationRepository(tmp_path / "destinations.yaml")
+    content = """- id: a
+  name: Museum
+  draft: true
+  opening_hours:
+    - date: 2026-12-01
+      times: ["09:00-18:00"]
+"""
+    legacy.path.write_text(content)
+    repo = SqliteDestinationRepository(tmp_path / "catalog.db", legacy)
+    assert repo.get("a")["opening_hours"][0]["date"] == "2026-12-01"
+    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    assert commit_import(candidates, [0], repo)[0].status == "added"
+    assert repo.get("b")["opening_hours"][0]["date"] == "2026-12-01"
