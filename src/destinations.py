@@ -40,7 +40,7 @@ def validate_destination(record):
             raise ValueError(f"Invalid destination {key}")
     if "opening_hours" in record:
         opening_hours_to_time_windows(record["opening_hours"], date(2026, 1, 1))
-    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance", "draft", "notes"}:
+    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance", "draft", "notes", "default_service_minutes"}:
         raise ValueError("Unknown destination fields")
     if "provider_ids" in record and (not isinstance(record["provider_ids"], dict)
             or any(not isinstance(k, str) or not isinstance(v, str)
@@ -60,6 +60,10 @@ def validate_destination(record):
         raise ValueError("draft must be a boolean")
     if "notes" in record and not isinstance(record["notes"], str):
         raise ValueError("notes must be a string")
+    if "default_service_minutes" in record:
+        minutes = record["default_service_minutes"]
+        if type(minutes) not in (int, float) or not 0 <= minutes <= 1440:
+            raise ValueError("Default visit duration must be between 0 and 1440 minutes")
     normalized = deepcopy(record)
     if "provenance" in normalized:
         try:
