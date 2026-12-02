@@ -152,21 +152,6 @@ function display(data) {
         } catch {}
     }
 }
-function previewPlan(plan) {
-    const destinations = catalog;
-    const byId = new Map(destinations.map(record => [record.id, record]));
-    const preview = $("preview");
-    preview.replaceChildren();
-    const endpoint = (role, node) => element("li", role + ": " + (node.name || node.location) + " — " + node.location + " — " + (Array.isArray(node.time_window) ? node.time_window.join(" to ") : JSON.stringify(node.time_window)));
-    preview.append(endpoint("Start", plan.start));
-    for (const stop of plan.stops) {
-        const record = byId.get(stop.destination_id);
-        preview.append(element("li", (record ? record.name : stop.destination_id + " (missing destination)") + (record && record.location ? " — " + record.location : "") + " — " + (stop.service_minutes ?? 0) + " min — " + (stop.required === false ? "Optional (priority " + (stop.priority ?? 3) + ")" : "Required")));
-    }
-    preview.append(endpoint("End", plan.end));
-    $("plan").textContent = plan.stops.length + " planned visits · " + plan.timezone + " · " + plan.start.time_window[0];
-    return plan;
-}
 function status(message, error = false) {
     $("status").textContent = message;
     $("status").classList.toggle("error", error);
@@ -176,9 +161,11 @@ async function calculate() {
     status("Calculating route…");
     try {
         const plan = readEditor();
-        previewPlan(plan);
+        const snapshot = JSON.stringify(plan);
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
+        calculated = snapshot;
+        updateState();
         status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
     } catch (error) {
         status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
@@ -187,7 +174,7 @@ async function calculate() {
     }
 }
 
-let catalog = [], saved = [], active = null, working = null, dirty = false;
+let catalog = [], saved = [], active = null, working = null, dirty = false, baseline = "", calculated = null;
 const clone = value => JSON.parse(JSON.stringify(value));
 function field(parent, label, value, change, type = "text") {
     const wrapper = element("label", label + " ");
@@ -203,9 +190,25 @@ function field(parent, label, value, change, type = "text") {
     parent.append(wrapper, document.createTextNode(" "));
     return input;
 }
-function changed() {
-    dirty = true;
-    status("Route definition changed. Any displayed result is from a previous calculation.");
+function updateState() {
+    const snapshot = JSON.stringify(working);
+    dirty = JSON.stringify([$("plan-name").value, working]) !== baseline;
+    $("dirty-state").textContent = !active ? "Not saved" : dirty ? "Unsaved changes" : "Saved";
+    $("result-state").textContent = calculated === null ? "No calculation yet" : calculated === snapshot ? "Results up to date" : "Results outdated";
+}
+function changed() { updateState(); }
+function showWeekday() {
+    const date = $("plan-date").value;
+    $("weekday").textContent = date ? new Intl.DateTimeFormat("en", {weekday:"long",timeZone:"UTC"}).format(new Date(date+"T12:00Z")) : "";
+}
+function hoursFor(rules, day) {
+    if (!day) return [];
+    const date = new Date(day+"T12:00Z");
+    const weekday = ["sun","mon","tue","wed","thu","fri","sat"][date.getUTCDay()];
+    const matching = rules.filter(r => r.days?.some(d => d.toLowerCase().slice(0,3) === weekday));
+    const exception = rules.find(r => r.date === day);
+    const recurring = matching.filter(r => r.week_of_month === Math.ceil(date.getUTCDate()/7));
+    return (exception ? exception.times : (recurring.length ? recurring : matching.filter(r => r.week_of_month === undefined)).flatMap(r => r.times)).slice().sort();
 }
 function allowDiscard() {
     return !dirty || confirm("Discard unsaved route changes?");
@@ -222,9 +225,11 @@ function choose(key) {
     $("plan-name").value = record?.name ?? "";
     $("timezone").value = working.timezone;
     $("saved-plan").value = active ?? "";
-    dirty = false;
+    $("plan-date").value = working.start.time_window[0].slice(0,10);
+    showWeekday();
+    baseline = JSON.stringify([$("plan-name").value, working]);
     renderEditor();
-    previewPlan(working);
+    updateState();
     status("Plan loaded. Calculate to update results.");
 }
 function renderEditor() {
@@ -234,7 +239,9 @@ function renderEditor() {
         const node = working[role];
         const row = document.createElement("fieldset");
         row.append(element("legend", role === "start" ? "Start" : "End"));
-        field(row, "Location", node.location, v => {node.location = v;});
+        const location = field(row, "Location", node.location, v => {node.location = v; delete node.name;});
+        location.dataset.field = role+".location";
+        location.disabled = role === "end" && !!working.same_start_location;
         const select = document.createElement("select");
         select.append(new Option("Use catalog location…", ""));
         for (const d of catalog.filter(d => !d.draft && d.location)) select.append(new Option(d.name, d.id));
@@ -242,13 +249,14 @@ function renderEditor() {
             const d = catalog.find(d => d.id === select.value);
             if (d) {node.location = d.location; node.name = d.name; changed(); renderEditor();}
         };
+        select.disabled = location.disabled;
         row.append(select);
-        field(row, "Earliest (ISO)", node.time_window[0], v => {node.time_window[0] = v;});
-        field(row, "Latest (ISO)", node.time_window[1], v => {node.time_window[1] = v;});
+        for (const [i,label] of ["Earliest","Latest"].entries()) {
+            const input = field(row,label,node.time_window[i].slice(11,19),v => {node.time_window[i] = $("plan-date").value+"T"+v;},"time");
+            input.step = 1; input.dataset.field = role+".time_window."+i;
+        }
         if (role === "end") {
-            const copy = element("button", "Use start location");
-            copy.onclick = () => {node.location = working.start.location; delete node.name; changed(); renderEditor();};
-            row.append(copy);
+            field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
         }
         endpoints.append(row);
     }
@@ -259,21 +267,34 @@ function renderEditor() {
         const d = catalog.find(d => d.id === visit.destination_id);
         row.append(element("legend", d?.name ?? visit.destination_id + " (missing)"));
         field(row, "Minutes", visit.service_minutes ?? 0, v => {visit.service_minutes = v;}, "number");
-        field(row, "Required", visit.required !== false, v => {
-            visit.required = v;
-            if (v) delete visit.priority;
-            renderEditor();
-        }, "checkbox");
+        row.append(element("span", "Catalog hours: "+(hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed")));
+        const menu = document.createElement("details");
+        menu.append(element("summary","…"));
+        const option = (label,action) => {const b=element("button",label); b.onclick=()=>{action();changed();renderEditor();};menu.append(b);};
+        if (visit.required !== false) option("Make optional",()=>{visit.required=false;});
+        if (visit.opening_hours === undefined) option("Override hours",()=>{visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours ?? [],$("plan-date").value)}];});
+        row.append(menu);
+        if (visit.required === false) field(row,"Optional",true,v=>{delete visit.required;delete visit.priority;renderEditor();},"checkbox");
         if (visit.required === false) field(row, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");
-        const hours = document.createElement("textarea");
-        hours.placeholder = "Opening-hours override (JSON; blank uses catalog)";
-        hours.setAttribute("aria-label", "Opening-hours override");
-        hours.value = visit.opening_hours === undefined ? "" : JSON.stringify(visit.opening_hours);
-        hours.oninput = () => {visit._hours = hours.value; changed();};
-        if (visit._hours !== undefined) hours.value = visit._hours;
+        if (visit.opening_hours !== undefined) {
+            const day = $("plan-date").value;
+            const intervals = hoursFor(visit.opening_hours,day);
+            const box = document.createElement("div");
+            box.append(element("strong","Custom hours"));
+            const set = () => {visit.opening_hours=[{date:day,times:intervals}];changed();};
+            intervals.forEach((range,j)=>{
+                const [start,end]=range.split("-");
+                field(box,"From",start,v=>{intervals[j]=v+"-"+intervals[j].split("-")[1];set();},"time");
+                field(box,"To",end,v=>{intervals[j]=intervals[j].split("-")[0]+"-"+v;set();});
+                const del=element("button","Remove interval");del.onclick=()=>{intervals.splice(j,1);set();renderEditor();};box.append(del);
+            });
+            const add=element("button","Add interval");add.onclick=()=>{intervals.push("09:00-10:00");set();renderEditor();};
+            const reset=element("button","Restore catalog hours");reset.onclick=()=>{delete visit.opening_hours;changed();renderEditor();};
+            box.append(add,reset);row.append(box);
+        }
         const remove = element("button", "Remove");
         remove.onclick = () => {working.stops.splice(i, 1); changed(); renderEditor();};
-        row.append(hours, remove);
+        row.append(remove);
         visits.append(row);
     });
     $("delete-plan").disabled = !active;
@@ -281,6 +302,15 @@ function renderEditor() {
 }
 function readEditor() {
     const plan = clone(working);
+    const errors=[];
+    document.querySelectorAll("[aria-invalid=true]").forEach(n=>n.removeAttribute("aria-invalid"));
+    const invalid=(key,message)=>{document.querySelector("[data-field=\""+key+"\"]")?.setAttribute("aria-invalid","true");errors.push(message);};
+    for(const role of ["start","end"]){
+        if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
+        if(plan[role].time_window[0]>plan[role].time_window[1]) invalid(role+".time_window.1",role+" latest time precedes earliest");
+    }
+    if(plan.start.time_window[1]>plan.end.time_window[1]) invalid("end.time_window.1","Latest arrival precedes latest departure");
+    if(errors.length) throw new Error(errors.join("; "));
     plan.timezone = $("timezone").value.trim();
     for (const visit of plan.stops) {
         if (visit._hours !== undefined) {
@@ -302,7 +332,7 @@ async function refreshPlans() {
     $("saved-plan").replaceChildren(new Option("Unsaved plan", ""));
     for (const p of saved) $("saved-plan").append(new Option(p.name, p.id));
 }
-function editorError(error) { $("editor-status").textContent = error.message; }
+function editorError(error) { status(error.message,true); }
 async function mutate(action) {
     const buttons = [...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
@@ -331,14 +361,22 @@ $("save-plan").onclick = () => mutate(async () => {
         method: active ? "PUT" : "POST", headers: {"Content-Type":"application/json"},
         body: JSON.stringify({name:$("plan-name").value, plan:readEditor()})
     });
-    await refreshPlans(); choose(result.id); $("editor-status").textContent = "Saved.";
+    await refreshPlans(); choose(result.id); status("Saved.");
 });
 $("destination-search").oninput = filterCatalog;
 $("add-visit").onclick = () => {
     const id = $("destination-choice").value;
     if (id) {working.stops.push({destination_id:id, service_minutes:15}); changed(); renderEditor();}
 };
-$("timezone").oninput = changed;
+$("timezone").oninput = () => {working.timezone=$("timezone").value;changed();};
+$("plan-date").onchange = () => {
+    const day=$("plan-date").value;
+    if(!day) return;
+    const old=working.start.time_window[0].slice(0,10);
+    for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
+    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+t.slice(10));
+    showWeekday();changed();renderEditor();
+};
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
 initializeMap();
@@ -349,4 +387,5 @@ $("calculate").addEventListener("click", calculate);
     await refreshPlans();
     choose(saved[0]?.id);
     $("calculate").disabled = false;
+    $("save-plan").disabled = false;
 })().catch(error => status("Could not load plans: "+error.message, true));
