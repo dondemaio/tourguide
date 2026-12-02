@@ -171,6 +171,11 @@ def resolve_plan(plan, repository: DestinationRepository):
     if not isinstance(plan, dict) or not isinstance(plan.get("stops"), list):
         raise ValueError("Plan requires a stops list")
     resolved = deepcopy(plan)
+    if resolved.pop("same_start_location", False):
+        resolved["end"]["location"] = resolved["start"]["location"]
+        resolved["end"].pop("name", None)
+        if "name" in resolved["start"]:
+            resolved["end"]["name"] = resolved["start"]["name"]
     stops = []
     records = {record["id"]: record for record in repository.list()}
     for visit in resolved["stops"]:
@@ -183,7 +188,7 @@ def resolve_plan(plan, repository: DestinationRepository):
         if destination.get("draft", False):
             raise ValueError(f"Draft destination cannot be planned: {destination['name']}")
         if not destination.get("location"):
-            raise ValueError(f"Destination {destination['id']} has no location")
+            raise ValueError(f"Destination {destination['name']} has no location")
         if set(visit) - {"destination_id", "service_minutes", "opening_hours", "required", "priority"}:
             raise ValueError("Unknown visit fields")
         destination.setdefault("opening_hours", [])
