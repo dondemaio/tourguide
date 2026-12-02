@@ -196,7 +196,7 @@ function validateForm() {
     const missingHours=!$("draft").checked && !hours.rules.some(r=>r.times.length);
     $("location").setCustomValidity(missingLocation?"Location is required for regular destinations.":"");
     $("hours-error").textContent=missingHours?"At least one opening interval is required for regular destinations.":!hours.valid?"Correct the opening-hours errors above.":"";
-    const valid=nameValid && hours.valid && !missingLocation && !missingHours;
+    const valid=$("default-duration").validity.valid && nameValid && hours.valid && !missingLocation && !missingHours;
     $("save").disabled=busy || !valid;return valid;
 }
 function newId() {
@@ -232,6 +232,7 @@ function fill(record = null) {
     $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
     editorId = record?.id || newId();
     for (const key of ["name","location","website"]) $(key).value = record?.[key] || "";
+    $("default-duration").value = record?.default_service_minutes ?? "";
     $("notes").value = destinationNotes(record);
     $("tags").value = (record?.tags || []).join("\n");
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
@@ -284,6 +285,7 @@ function validateName() {
 function recordFromForm() {
     const record = {id:editorId,name:$("name").value.trim(),draft:$("draft").checked};
     for (const key of ["location","website"]) if ($(key).value.trim()) record[key] = $(key).value.trim();
+    if ($("default-duration").value !== "") record.default_service_minutes = $("default-duration").valueAsNumber;
     record.notes = $("notes").value.trim();
     const tags = $("tags").value.split("\n").map(t => t.trim()).filter(Boolean); if (tags.length) record.tags = tags;
     for (const [id,key] of [["provider-ids","provider_ids"],["provenance","provenance"]]) if ($(id).value.trim()) {
