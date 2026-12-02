@@ -16,7 +16,7 @@ class StrictModel(BaseModel):
 class Endpoint(StrictModel):
     id: str | None = None
     name: str | None = None
-    location: str = Field(min_length=1)
+    location: str
     time_window: list[str] = Field(min_length=2, max_length=2)
     service_minutes: int | float = 0
 
@@ -31,6 +31,7 @@ class Visit(StrictModel):
 
 class Plan(StrictModel):
     timezone: str
+    same_start_location: bool = False
     start: Endpoint
     end: Endpoint
     stops: list[Visit]
@@ -42,6 +43,8 @@ def validate_plan(plan):
         zone = ZoneInfo(plan["timezone"])
     except (ValidationError, ZoneInfoNotFoundError) as exc:
         raise ValueError("Invalid route definition: " + str(exc)) from exc
+    if not plan["start"]["location"].strip() or (not plan.get("same_start_location") and not plan["end"]["location"].strip()):
+        raise ValueError("Endpoint location is required")
     low, high = _endpoint_window(plan["start"], zone)
     end_low, end_high = _endpoint_window(plan["end"], zone)
     if not low <= high <= end_high or not low <= end_low <= end_high:
