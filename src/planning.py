@@ -102,7 +102,7 @@ def prepare_plan(data):
             if not required:
                 omitted.append((visit_index, "no_fitting_opening_window"))
                 continue
-            raise ValueError(f"Stop {stop['id']} has no opening window fitting the visit")
+            raise ValueError(f"{stop.get('name', stop['id'])} has no opening window fitting the visit on {route_date}")
         if not required:
             optional_groups.append((indices, priority * PRIORITY_PENALTY_SECONDS))
         elif len(indices) > 1:
