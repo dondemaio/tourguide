@@ -166,23 +166,26 @@ async function calculate() {
     const states = controls.map(n=>n.disabled);
     controls.forEach(n=>n.disabled=true);
     $("calculate").disabled = true;
-    status("Calculating route…");
+    status("");
+    $("result-state").textContent = "Validating route…";
     try {
         const plan = readEditor();
         const snapshot = JSON.stringify(plan);
         const check = await request("/api/plans/validate", {method:"POST",headers:{"Content-Type":"application/json"},body:snapshot});
         showIssues(check.issues);
         if (!check.feasible) return;
+        $("result-state").textContent = "Calculating route…";
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
         calculated = fingerprint(plan);
         updateState();
-        status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
+        status(["Route calculated · " + data.route.timezone + " · " + data.route.solver_status, ...check.issues.map(i=>i.message)].join("\n"));
     } catch (error) {
         if(error.issues?.length) showIssues(error.issues);
         else status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
     } finally {
         busy = false;
+        updateState();
         controls.forEach((n,i)=>n.disabled=states[i]);
         $("calculate").disabled = false;
     }
@@ -273,7 +276,7 @@ function renderEditor() {
         select.disabled = location.disabled;
         row.append(select);
         for (const [i,label] of ["Earliest","Latest"].entries()) {
-            const input = field(row,label,node.time_window[i].slice(11,19),v => {node.time_window[i] = $("plan-date").value+"T"+v;},"time");
+            const input = field(row,label,node.time_window[i].match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? "",v => {node.time_window[i] = $("plan-date").value+"T"+v;},"time");
             input.step = 1; input.dataset.field = role+".time_window."+i;
         }
         if (role === "end") {
@@ -395,7 +398,7 @@ function scheduleValidation() {
             const result=await request("/api/plans/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
             if(!busy && revision===validationRevision) showIssues(result.issues);
         } catch(error) {
-            if(revision===validationRevision) editorError(error);
+            if(!busy && revision===validationRevision) editorError(error);
         }
     },350);
 }
@@ -447,7 +450,7 @@ $("plan-date").onchange = () => {
     if(!day) {showWeekday();changed();return;}
     const old=working.start.time_window[0].slice(0,10);
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
-    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+t.slice(10));
+    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+"T"+(t.match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? ""));
     showWeekday();changed();renderEditor();
 };
 $("plan-name").oninput = changed;
