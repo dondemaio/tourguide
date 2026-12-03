@@ -43,3 +43,21 @@ Route responses contain route and rendering; rendering is provider-specific. The
 Trusted local single-user use only. No authentication, authorization, cross-process write locking, request quotas or saved-plan CRUD yet. Run one server worker; writes through one application instance are serialized, but external file edits and separate CLI writers are not coordinated. Deleting destinations can invalidate existing plans. Do not expose this API publicly. The host API port is bound to loopback. Provider configuration and credentials are not exposed by an endpoint. Configuration is loaded at startup; restart after changing it. Provider failures are returned without raw upstream exception details.
 
 The Web UI and saved plans are subsequent roadmap tasks.
+
+
+## Saved plans and preliminary validation
+
+GET /api/plans lists saved definitions with id, name and plan.
+POST /api/plans creates a definition from {name, plan}; PUT /api/plans/{id}
+replaces it; DELETE /api/plans/{id} removes it. GET /api/timezones lists
+server-supported IANA timezone identifiers.
+
+POST /api/plans/validate accepts the same definition as POST /api/routes.
+It checks individual visit opening windows without contacting travel providers
+or invoking the solver. The response contains feasible and issues. Each issue
+has code, field (for example stops.0), message and severity. Optional visits
+produce warnings; required visits produce errors. Feasible here means only
+that the preliminary checks passed, not that a complete route exists.
+Structurally valid but infeasible definitions can still be saved.
+The same_start_location flag resolves the effective end location from start
+without overwriting the independently stored end location.
