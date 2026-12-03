@@ -49,3 +49,23 @@ test("fingerprints ignore object key order but preserve array order", () => {
 test("date exceptions override weekly hours", () => {
     assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
 });
+
+test("calculation progress survives preliminary validation", async () => {
+    setup();
+    run(`$("editor").querySelectorAll=()=>[];
+    status=()=>{}; showIssues=()=>{}; display=()=>{};
+    globalThis.clearTimeout=()=>{};
+    request=async url=>{
+        if(url==="/api/plans/validate") {
+            if($("result-state").textContent!=="Validating route…") throw Error("Missing validation progress");
+            return {feasible:true,issues:[]};
+        }
+        if($("result-state").textContent!=="Calculating route…") throw Error("Missing calculation progress");
+        globalThis.calculationReached=true;
+        return {route:{timezone:"Europe/Zurich",solver_status:"success"}};
+    };`);
+    await run("calculate()");
+    assert.equal(run("calculationReached"),true);
+    assert.equal(run('$("result-state").textContent'),"Results up to date");
+    assert.equal(run("busy"),false);
+});
