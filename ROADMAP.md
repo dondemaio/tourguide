@@ -49,6 +49,19 @@ If any near-term feature is deferred to accelerate the Web UI, keep it explicitl
 
 Date-range optimization is explicitly retained, but postponed because group tours usually have limited date flexibility. Resume after the usable Web application, with exact order relative to discovery to be agreed. Keep #11–18 in their existing order; PR numbers are scope labels and may differ from actual GitHub numbers.
 
+## Future scheduling preferences
+
+The initial single-day planner uses a fixed departure and a hard latest arrival deadline. Future advanced planning (v0.5) should separate hard constraints from optimization preferences:
+
+- Fixed departure: leave at the specified time.
+- Earliest completion: minimize the end arrival time.
+- Latest departure: maximize departure time while meeting the deadline.
+- Shortest journey: minimize elapsed time including waiting.
+- Minimum driving: minimize travel time.
+- Minimum waiting: minimize idle time.
+
+Flexible departure requires an explicit earliest permitted departure. Define objective precedence, optional-visit penalties, tie-breaking and trade-offs before implementing these strategies. Preferences must never relax hard constraints. Compare schedules and visit orders with deterministic regression cases. Exact delivery order relative to date-range planning remains open.
+
 ## Additional backlog
 
 Items below extend the near-term scope; their order is not yet agreed.
