@@ -70,6 +70,9 @@ function initializeMap() {
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
 }
+function itineraryName(visit) {
+    return visit.role === "start" ? "Start" : visit.role === "end" ? "End" : visit.name;
+}
 function display(data) {
     const route = data.route;
     $("totals").replaceChildren();
@@ -115,7 +118,7 @@ function display(data) {
     }
     route.visits.forEach((visit, index) => {
         const item = document.createElement("li");
-        const title = element("button", visit.name + " (" + visit.role + ")");
+        const title = element("button", itineraryName(visit));
         title.disabled = true;
         const point = coordinate(visit.resolved_location);
         if (markers && point) {
