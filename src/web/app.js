@@ -323,7 +323,7 @@ function renderEditor() {
         hoursCell.append(element("span",hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed"));
         const menu = document.createElement("details");
         menu.className="visit-customizations";
-        menu.open=expandedVisits.get(visit) ?? (visit.required===false || visit.opening_hours!==undefined);
+        menu.open=expandedVisits.get(visit) ?? false;
         const summary=element("summary","…");
         const badges=document.createElement("span");
         badges.className="customization-badges";
