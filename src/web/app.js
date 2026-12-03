@@ -251,6 +251,7 @@ function renderEditor() {
     for (const role of ["start", "end"]) {
         const node = working[role];
         const row = document.createElement("fieldset");
+        row.dataset.field=role;
         row.append(element("legend", role === "start" ? "Start" : "End"));
         const location = field(row, "Location", node.location, v => {node.location = v; delete node.name;});
         location.dataset.field = role+".location";
@@ -296,11 +297,12 @@ function renderEditor() {
         if (visit.opening_hours === undefined) option("Override hours",()=>{visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours ?? [],$("plan-date").value)}];});
         actions.append(menu);
         if (visit.required === false) field(settings,"Optional",true,v=>{delete visit.required;delete visit.priority;renderEditor();},"checkbox");
-        if (visit.required === false) field(settings, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");
+        if (visit.required === false) {const p=field(settings, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";}
         if (visit.opening_hours !== undefined) {
             const day = $("plan-date").value;
             const intervals = hoursFor(visit.opening_hours,day);
             const box = document.createElement("div");
+            box.dataset.field="stops."+i+".opening_hours";
             box.append(element("strong","Custom hours"));
             const set = () => {visit.opening_hours=[{date:day,times:intervals}];changed();};
             intervals.forEach((range,j)=>{
@@ -363,13 +365,17 @@ async function refreshPlans() {
 function showIssues(issues) {
     document.querySelectorAll(".visit-warning,[aria-invalid=true]").forEach(n=>{n.classList.remove("visit-warning");n.removeAttribute("aria-invalid");});
     for (const issue of issues) {
-        const target = [...document.querySelectorAll("[data-field]")].find(n=>n.dataset.field===issue.field);
+        const fields = [...document.querySelectorAll("[data-field]")];
+        const targets = fields.filter(n=>n.dataset.field===issue.field || n.dataset.field.startsWith(issue.field+"."));
+        if(!targets.length) {const parent=fields.filter(n=>issue.field.startsWith(n.dataset.field+".")).sort((a,b)=>b.dataset.field.length-a.dataset.field.length)[0];if(parent) targets.push(parent);}
+        for(const target of targets) {
         if(target) {
             if(issue.severity==="warning") target.classList.add("visit-warning");
             else target.setAttribute("aria-invalid","true");
         }
+        }
     }
-    status(issues.map(i=>i.message).join(" · "),issues.some(i=>i.severity==="error"));
+    status(issues.map(i=>i.message).join("\n"),issues.some(i=>i.severity==="error"));
 }
 let validationTimer, validationRevision=0;
 function scheduleValidation() {
