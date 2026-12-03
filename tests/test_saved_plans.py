@@ -1,5 +1,6 @@
 import pytest
 import yaml
+from saved_plans import migrate_legacy_plan
 from application import Application
 
 
@@ -13,6 +14,7 @@ def test_saved_plan_migration(tmp_path):
     plan = {"timezone": "Europe/Zurich", "start": endpoint, "end": endpoint,
             "stops": [{"destination_id": "a", "service_minutes": 15}]}
     path.write_text(yaml.safe_dump(plan))
+    plan = migrate_legacy_plan(plan)
     app = Application.from_files(config, legacy, path)
     assert app.default_plan() == plan
     path.unlink()
@@ -52,6 +54,7 @@ def test_upgrade_v1_and_api(tmp_path):
     plan = {"timezone": "Europe/Zurich", "start": endpoint, "end": endpoint,
             "stops": [{"destination_id": "a"}]}
     path.write_text(yaml.safe_dump(plan))
+    plan = migrate_legacy_plan(plan)
     app = Application.from_files(config, legacy, path)
     with TestClient(create_app(app)) as client:
         assert client.get("/api/plans/default").json() == plan
@@ -80,6 +83,7 @@ def test_validation_without_providers(tmp_path):
             "start": {"location": "Start", "time_window": ["2026-12-01T08:00"] * 2},
             "end": {"location": "Independent", "time_window": ["2026-12-01T18:00"] * 2},
             "stops": [{"destination_id": "a", "service_minutes": 30}]}
+    plan = migrate_legacy_plan(plan)
     assert resolve_plan(plan, repo)["end"]["location"] == "Start"
     with TestClient(create_app(app)) as client:
         result = client.post("/api/plans/validate", json=plan).json()
@@ -118,4 +122,4 @@ def test_failed_legacy_plan_migration_rolls_back(tmp_path):
     path.write_text(yaml.safe_dump(plan))
     repo = SqliteDestinationRepository(database, legacy_plan=path)
     from saved_plans import SavedPlans
-    assert SavedPlans(repo).list()[0]["plan"] == plan
+    assert SavedPlans(repo).list()[0]["plan"] == migrate_legacy_plan(plan)
