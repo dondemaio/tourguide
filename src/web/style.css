@@ -66,3 +66,5 @@ button:disabled { opacity: .5; cursor: default; }
 .customization-panel { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .customization-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .customization-line input[type=number] { width: 4.5em; }
+
+.customization-badge { display: inline-block; font-size: .78em; padding: 2px 6px; border: 1px solid #b9c9ce; border-radius: 4px; background: #edf3f5; color: #304952; white-space: nowrap; vertical-align: middle; }
