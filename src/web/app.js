@@ -279,8 +279,8 @@ function renderEditor() {
         select.disabled = location.disabled;
         row.append(select);
         for (const [i,label] of ["Earliest","Latest"].entries()) {
-            const input = field(row,label,node.time_window[i].match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? "",v => {node.time_window[i] = $("plan-date").value+"T"+v;},"time");
-            input.step = 1; input.dataset.field = role+".time_window."+i;
+            const input = field(row,label,node.time_window[i].match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? "",v => {node.time_window[i] = $("plan-date").value+"T"+v.trim();},"text");
+            input.placeholder = "HH:MM"; input.title = "24-hour time (HH:MM or HH:MM:SS)"; input.size = 10; input.maxLength = 8; input.dataset.field = role+".time_window."+i;
         }
         if (role === "end") {
             field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
@@ -339,6 +339,9 @@ function renderEditor() {
     $("delete-plan").disabled = !active;
     $("duplicate-plan").disabled = !working;
 }
+function validClockTimestamp(value) {
+    return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value);
+}
 function readEditor() {
     const plan = clone(working);
     const errors=[];
@@ -348,7 +351,7 @@ function readEditor() {
     if (!$("plan-date").value) invalid("date","Select a plan date");
     for(const role of ["start","end"]){
         if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
-        for(const [i,t] of plan[role].time_window.entries()) if(!/T\d{2}:\d{2}/.test(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
+        for(const [i,t] of plan[role].time_window.entries()) if(!validClockTimestamp(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
         if(plan[role].time_window[0]>plan[role].time_window[1]) invalid(role+".time_window.1",role+" latest time precedes earliest");
     }
     if(plan.start.time_window[1]>plan.end.time_window[1]) invalid("end.time_window.1","Latest arrival precedes latest departure");
