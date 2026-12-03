@@ -47,3 +47,6 @@ button:disabled { opacity: .5; cursor: default; }
 .visit-table summary { cursor: pointer; }
 #editor .remove-visit { padding: 2px 10px; font-size: 20px; line-height: 1.4; background: transparent; color: #a12626; }
 #timezone { max-width: 300px; }
+
+.visit-table tr[aria-invalid="true"] { background: #fff0ef; outline-offset: -2px; }
+.visit-table tr.visit-warning { background: #fff6dc; }
