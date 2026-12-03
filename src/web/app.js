@@ -165,7 +165,7 @@ async function calculate() {
     if (busy || !working) return;
     busy = true;
     clearTimeout(validationTimer); ++validationRevision;
-    const controls = [$("save-plan"), $("saved-plan"), $("new-plan"), $("duplicate-plan"), $("delete-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
+    const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
     const states = controls.map(n=>n.disabled);
     controls.forEach(n=>n.disabled=true);
     $("calculate").disabled = true;
@@ -285,7 +285,7 @@ function renderEditor() {
         row.append(select);
         const key = role === "start" ? "departure_time" : "latest_arrival_time";
         clockPicker(row, role === "start" ? "Departure time" : "Arrival deadline", node[key], v => {
-            node[key]=v; changed();
+            node[key]=v;
         }, role+"."+key);
         if (role === "end") {
             field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
@@ -418,12 +418,12 @@ async function mutate(action) {
     if (busy || !working) return;
     busy = true;
     clearTimeout(validationTimer); ++validationRevision;
-    const buttons = [$("save-plan"), $("saved-plan"), $("new-plan"), $("duplicate-plan"), $("delete-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
+    const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
     buttons.forEach(b => b.disabled = true);
     $("calculate").disabled = true;
     try {await action();} catch (error) {editorError(error);}
-    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false;}
+    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false; scheduleValidation();}
 }
 function changeDate() {
     if (!working || busy) return;
