@@ -115,7 +115,7 @@ def prepare_plan(data, issues=None):
             if not absolute:
                 code, reason = "CLOSED", "is closed"
             elif not any(closing - opening >= max(duration, 1) for opening, closing in absolute):
-                code, reason = "VISIT_TOO_LONG", "has no opening interval long enough for the visit"
+                code, reason = "VISIT_TOO_LONG", "has no opening window long enough for the visit"
             else:
                 code, reason = "OUTSIDE_PLAN_WINDOW", "has no opening window fitting the visit within the planning period"
             diagnostics.append(visit_issue(stop, visit_index, code, f"{name} {reason} on {route_date}"))
