@@ -335,7 +335,7 @@ function readEditor() {
     if (!$("plan-date").value) invalid("date","Select a plan date");
     for(const role of ["start","end"]){
         if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
-        for(const [i,t] of plan[role].time_window.entries()) if(!/T\\d{2}:\\d{2}/.test(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
+        for(const [i,t] of plan[role].time_window.entries()) if(!/T\d{2}:\d{2}/.test(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
         if(plan[role].time_window[0]>plan[role].time_window[1]) invalid(role+".time_window.1",role+" latest time precedes earliest");
     }
     if(plan.start.time_window[1]>plan.end.time_window[1]) invalid("end.time_window.1","Latest arrival precedes latest departure");
