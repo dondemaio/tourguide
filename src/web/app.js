@@ -35,7 +35,9 @@ async function request(url, options) {
     if (response.status === 204) return null;
     const data = await response.json();
     if (!response.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        const error = new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        error.issues = data.issues || (Array.isArray(data.detail) ? data.detail.map(i=>({field:i.loc.filter(p=>p!=="body" && p!=="plan").join("."),message:i.msg,severity:"error"})) : []);
+        throw error;
     }
     return data;
 }
@@ -157,18 +159,23 @@ function status(message, error = false) {
     $("status").classList.toggle("error", error);
 }
 async function calculate() {
+    clearTimeout(validationTimer); ++validationRevision;
     $("calculate").disabled = true;
     status("Calculating route…");
     try {
         const plan = readEditor();
         const snapshot = JSON.stringify(plan);
+        const check = await request("/api/plans/validate", {method:"POST",headers:{"Content-Type":"application/json"},body:snapshot});
+        showIssues(check.issues);
+        if (!check.feasible) return;
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
         calculated = snapshot;
         updateState();
         status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
     } catch (error) {
-        status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
+        if(error.issues?.length) showIssues(error.issues);
+        else status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
     } finally {
         $("calculate").disabled = false;
     }
@@ -196,7 +203,7 @@ function updateState() {
     $("dirty-state").textContent = !active ? "Not saved" : dirty ? "Unsaved changes" : "Saved";
     $("result-state").textContent = calculated === null ? "No calculation yet" : calculated === snapshot ? "Results up to date" : "Results outdated";
 }
-function changed() { updateState(); }
+function changed() { updateState(); scheduleValidation(); }
 function showWeekday() {
     const date = $("plan-date").value;
     $("weekday").textContent = date ? new Intl.DateTimeFormat("en", {weekday:"long",timeZone:"UTC"}).format(new Date(date+"T12:00Z")) : "";
@@ -232,6 +239,7 @@ function choose(key) {
     renderEditor();
     updateState();
     status("Plan loaded. Calculate to update results.");
+    scheduleValidation();
 }
 function renderEditor() {
     const endpoints = $("endpoints");
@@ -266,6 +274,7 @@ function renderEditor() {
     $("hours-heading").textContent = ($("weekday").textContent.slice(0,3) || "") + " · Opening hours";
     working.stops.forEach((visit, i) => {
         const row = document.createElement("tr");
+        row.dataset.field = "stops."+i;
         const cells = Array.from({length:5},()=>document.createElement("td"));
         row.append(...cells);
         const [destination,hoursCell,durationCell,settings,actions] = cells;
@@ -345,8 +354,34 @@ async function refreshPlans() {
     $("saved-plan").replaceChildren(new Option("Unsaved plan", ""));
     for (const p of saved) $("saved-plan").append(new Option(p.name, p.id));
 }
-function editorError(error) { status(error.message,true); }
+function showIssues(issues) {
+    document.querySelectorAll(".visit-warning,[aria-invalid=true]").forEach(n=>{n.classList.remove("visit-warning");n.removeAttribute("aria-invalid");});
+    for (const issue of issues) {
+        const target = [...document.querySelectorAll("[data-field]")].find(n=>n.dataset.field===issue.field);
+        if(target) {
+            if(issue.severity==="warning") target.classList.add("visit-warning");
+            else target.setAttribute("aria-invalid","true");
+        }
+    }
+    status(issues.map(i=>i.message).join(" · "),issues.some(i=>i.severity==="error"));
+}
+let validationTimer, validationRevision=0;
+function scheduleValidation() {
+    clearTimeout(validationTimer);
+    const revision=++validationRevision;
+    validationTimer=setTimeout(async()=>{
+        try {
+            const plan=readEditor();
+            const result=await request("/api/plans/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
+            if(revision===validationRevision) showIssues(result.issues);
+        } catch(error) {
+            if(revision===validationRevision) editorError(error);
+        }
+    },350);
+}
+function editorError(error) { if(error.issues?.length) showIssues(error.issues); else status(error.message,true); }
 async function mutate(action) {
+    clearTimeout(validationTimer); ++validationRevision;
     const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
     buttons.forEach(b => b.disabled = true);
