@@ -257,17 +257,11 @@ function choose(key) {
     status("Plan loaded. Calculate to update results.");
     scheduleValidation();
 }
-function clockPicker(parent,label,value,change,key) {
-    const wrapper=element("label",label+" ");
-    const hours=document.createElement("select"), minutes=document.createElement("select");
-    for(let i=0;i<24;i++){const v=String(i).padStart(2,"0");hours.append(new Option(v,v));}
-    for(let i=0;i<60;i++){const v=String(i).padStart(2,"0");minutes.append(new Option(v,v));}
-    hours.value=value.slice(0,2);minutes.value=value.slice(3,5);
-    hours.setAttribute("aria-label",label+" hour");minutes.setAttribute("aria-label",label+" minute");
-    wrapper.dataset.field=key;
-    hours.onchange=minutes.onchange=()=>change(hours.value+":"+minutes.value);
-    wrapper.append(hours,document.createTextNode(":"),minutes);
-    parent.append(wrapper);
+function clockPicker(parent,label,value,change,key,allowMidnight=false) {
+    const control=field(parent,label,value,change);
+    control.dataset.field=key;
+    attachClockPicker(control,allowMidnight);
+    return control;
 }
 function renderEditor() {
     const endpoints = $("endpoints");
@@ -331,8 +325,8 @@ function renderEditor() {
             const set = () => {visit.opening_hours=[{date:day,times:intervals}];changed();};
             intervals.forEach((range,j)=>{
                 const [start,end]=range.split("-");
-                field(box,"From",start,v=>{intervals[j]=v+"-"+intervals[j].split("-")[1];set();},"time");
-                field(box,"To",end,v=>{intervals[j]=intervals[j].split("-")[0]+"-"+v;set();});
+                clockPicker(box,"From",start,v=>{intervals[j]=v+"-"+intervals[j].split("-")[1];set();},box.dataset.field);
+                clockPicker(box,"To",end,v=>{intervals[j]=intervals[j].split("-")[0]+"-"+v;set();},box.dataset.field,true);
                 const del=element("button","Remove interval");del.onclick=()=>{intervals.splice(j,1);set();renderEditor();};box.append(del);
             });
             const add=element("button","Add interval");add.onclick=()=>{intervals.push("09:00-10:00");set();renderEditor();};
