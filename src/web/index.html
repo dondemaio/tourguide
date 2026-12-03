@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tourguide</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=4">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <script defer src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script defer src="/static/app.js?v=3"></script>
+<script defer src="/static/app.js?v=4"></script>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body>
@@ -24,13 +24,13 @@
 <button id="new-plan" type="button">New</button>
 <button id="duplicate-plan" type="button">Duplicate</button>
 <button id="delete-plan" type="button">Delete</button>
-<p><label>Name <input id="plan-name"></label> <label>Timezone <input id="timezone" value="Europe/Zurich"></label></p>
+<p><label>Name <input id="plan-name"></label> <label>Timezone <select id="timezone"></select></label></p>
 <label>Date <input type="date" id="plan-date"></label> <span id="weekday"></span>
 <div id="endpoints"></div>
 <h3>Visits</h3>
 <label>Find destination <input id="destination-search" type="search"></label>
 <select id="destination-choice"></select><button id="add-visit" type="button">Add visit</button>
-<div id="visit-editor"></div>
+<div class="visit-table-scroll"><table class="visit-table"><thead><tr><th scope="col">Destination</th><th scope="col" id="hours-heading">Opening hours</th><th scope="col">Duration (min)</th><th scope="col">Settings</th><th scope="col">Actions</th></tr></thead><tbody id="visit-editor"></tbody></table></div>
 
 </section>
 
