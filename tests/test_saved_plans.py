@@ -64,3 +64,32 @@ def test_upgrade_v1_and_api(tmp_path):
         assert client.delete("/api/plans/" + key).status_code == 204
         assert client.delete("/api/plans/default").status_code == 204
         assert client.delete("/api/destinations/a").status_code == 204
+
+
+def test_validation_without_providers(tmp_path):
+    from fastapi.testclient import TestClient
+    from api import create_app
+    from sqlite_destinations import SqliteDestinationRepository
+    from destinations import resolve_plan
+    repo = SqliteDestinationRepository(tmp_path / "catalog.db")
+    repo.add({"id": "a", "name": "Museum", "location": "Example",
+              "opening_hours": [{"days": ["Mon"], "times": ["09:00-10:00"]}],
+              "default_service_minutes": 30})
+    app = Application(repo, {}, tmp_path / "unused.yaml")
+    plan = {"timezone": "Europe/Zurich", "same_start_location": True,
+            "start": {"location": "Start", "time_window": ["2026-12-01T08:00"] * 2},
+            "end": {"location": "Independent", "time_window": ["2026-12-01T18:00"] * 2},
+            "stops": [{"destination_id": "a", "service_minutes": 30}]}
+    assert resolve_plan(plan, repo)["end"]["location"] == "Start"
+    with TestClient(create_app(app)) as client:
+        result = client.post("/api/plans/validate", json=plan).json()
+        assert not result["feasible"]
+        assert result["issues"][0]["code"] == "CLOSED"
+        assert client.post("/api/plans", json={"name": "Infeasible", "plan": plan}).status_code == 201
+        assert app.plans.list()[0]["plan"] == plan
+        plan["stops"][0]["required"] = False
+        result = client.post("/api/plans/validate", json=plan).json()
+        assert result["feasible"]
+        assert result["issues"][0]["severity"] == "warning"
+        assert "Europe/Zurich" in client.get("/api/timezones").json()
+    assert repo.get("a")["default_service_minutes"] == 30
