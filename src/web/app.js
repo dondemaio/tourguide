@@ -325,12 +325,15 @@ function renderEditor() {
         menu.className="visit-customizations";
         menu.open=expandedVisits.get(visit) ?? (visit.required===false || visit.opening_hours!==undefined);
         const summary=element("summary","…");
+        const badges=document.createElement("span");
+        badges.className="customization-badges";
         for(const [label,title] of customizationBadges(visit)) {
             const badge=element("span",label);
-            badge.className="customization-badge"+(label.startsWith("P") ? " customization-priority" : label==="Custom hours" ? " customization-hours" : "");
+            badge.className="customization-badge "+(label==="Optional" ? "customization-optional" : label==="Custom hours" ? "customization-hours" : "customization-priority");
             badge.title=title;
-            summary.append(document.createTextNode(" "),badge);
+            badges.append(badge);
         }
+        summary.append(badges);
         menu.append(summary);
         menu.addEventListener("toggle",()=>{if(menu.isConnected) expandedVisits.set(visit,menu.open);});
         const panel=document.createElement("div");
