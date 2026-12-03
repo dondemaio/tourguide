@@ -159,6 +159,8 @@ function status(message, error = false) {
     $("status").classList.toggle("error", error);
 }
 async function calculate() {
+    if (busy || !working) return;
+    busy = true;
     clearTimeout(validationTimer); ++validationRevision;
     const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
     const states = controls.map(n=>n.disabled);
@@ -173,13 +175,14 @@ async function calculate() {
         if (!check.feasible) return;
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
-        calculated = snapshot;
+        calculated = fingerprint(plan);
         updateState();
         status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
     } catch (error) {
         if(error.issues?.length) showIssues(error.issues);
         else status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
     } finally {
+        busy = false;
         controls.forEach((n,i)=>n.disabled=states[i]);
         $("calculate").disabled = false;
     }
@@ -187,6 +190,10 @@ async function calculate() {
 
 let catalog = [], saved = [], active = null, working = null, dirty = false, baseline = "", calculated = null;
 const clone = value => JSON.parse(JSON.stringify(value));
+function fingerprint(value) {
+    return JSON.stringify(value, (key, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+}
+let busy = false;
 function field(parent, label, value, change, type = "text") {
     const wrapper = element("label", label + " ");
     const input = document.createElement("input");
@@ -202,12 +209,12 @@ function field(parent, label, value, change, type = "text") {
     return input;
 }
 function updateState() {
-    const snapshot = JSON.stringify(working);
-    dirty = JSON.stringify([$("plan-name").value, working, $("plan-date").value]) !== baseline;
+    const snapshot = $("plan-date").value ? fingerprint(working) : null;
+    dirty = fingerprint([$("plan-name").value, working, $("plan-date").value]) !== baseline;
     $("dirty-state").textContent = !active ? "Not saved" : dirty ? "Unsaved changes" : "Saved";
     $("result-state").textContent = calculated === null ? "No calculation yet" : calculated === snapshot ? "Results up to date" : "Results outdated";
 }
-function changed() { updateState(); scheduleValidation(); }
+function changed() { if(working) {updateState(); scheduleValidation();} }
 function showWeekday() {
     const date = $("plan-date").value;
     $("weekday").textContent = date ? new Intl.DateTimeFormat("en", {weekday:"long",timeZone:"UTC"}).format(new Date(date+"T12:00Z")) : "";
@@ -239,7 +246,7 @@ function choose(key) {
     $("saved-plan").value = active ?? "";
     $("plan-date").value = working.start.time_window[0].slice(0,10);
     showWeekday();
-    baseline = JSON.stringify([$("plan-name").value, working, $("plan-date").value]);
+    baseline = fingerprint([$("plan-name").value, working, $("plan-date").value]);
     renderEditor();
     updateState();
     status("Plan loaded. Calculate to update results.");
@@ -381,11 +388,12 @@ let validationTimer, validationRevision=0;
 function scheduleValidation() {
     clearTimeout(validationTimer);
     const revision=++validationRevision;
+    if (busy || !working) return;
     validationTimer=setTimeout(async()=>{
         try {
             const plan=readEditor();
             const result=await request("/api/plans/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
-            if(revision===validationRevision) showIssues(result.issues);
+            if(!busy && revision===validationRevision) showIssues(result.issues);
         } catch(error) {
             if(revision===validationRevision) editorError(error);
         }
@@ -393,27 +401,30 @@ function scheduleValidation() {
 }
 function editorError(error) { if(error.issues?.length) showIssues(error.issues); else status(error.message,true); }
 async function mutate(action) {
+    if (busy || !working) return;
+    busy = true;
     clearTimeout(validationTimer); ++validationRevision;
     const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
     buttons.forEach(b => b.disabled = true);
     $("calculate").disabled = true;
     try {await action();} catch (error) {editorError(error);}
-    finally {buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false;}
+    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false;}
 }
 $("saved-plan").onchange = () => {
-    if (allowDiscard()) choose($("saved-plan").value);
+    if (!busy && allowDiscard()) choose($("saved-plan").value);
     else $("saved-plan").value = active ?? "";
 };
-$("new-plan").onclick = () => {if (allowDiscard()) choose("");};
+$("new-plan").onclick = () => {if (!busy && allowDiscard()) choose("");};
 $("duplicate-plan").onclick = () => {
+    if (busy || !working) return;
     active = null;
     $("saved-plan").value = "";
     $("plan-name").value += " (copy)";
     changed(); renderEditor();
 };
 $("delete-plan").onclick = () => {
-    if (!active || !confirm("Delete saved plan?")) return;
+    if (busy || !active || !confirm("Delete saved plan?")) return;
     mutate(async () => {await request("/api/plans/"+encodeURIComponent(active), {method:"DELETE"}); await refreshPlans(); choose(saved[0]?.id);});
 };
 $("save-plan").onclick = () => mutate(async () => {
@@ -425,11 +436,13 @@ $("save-plan").onclick = () => mutate(async () => {
 });
 $("destination-search").oninput = filterCatalog;
 $("add-visit").onclick = () => {
+    if (busy || !working) return;
     const id = $("destination-choice").value;
     if (id) {working.stops.push({destination_id:id, service_minutes:catalog.find(d=>d.id===id)?.default_service_minutes ?? 15}); changed(); renderEditor();}
 };
-$("timezone").oninput = () => {working.timezone=$("timezone").value;changed();};
+$("timezone").oninput = () => {if (!working || busy) return; working.timezone=$("timezone").value;changed();};
 $("plan-date").onchange = () => {
+    if (!working || busy) return;
     const day=$("plan-date").value;
     if(!day) {showWeekday();changed();return;}
     const old=working.start.time_window[0].slice(0,10);
