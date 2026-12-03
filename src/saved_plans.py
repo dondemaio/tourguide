@@ -60,6 +60,7 @@ def migrate_legacy_plan(plan):
         raise ValueError("Cannot migrate a multi-day plan")
     plan["date"] = start.date().isoformat()
     for role, key, value in (("start", "departure_time", start), ("end", "latest_arrival_time", end)):
+        plan[role] = deepcopy(plan[role])
         plan[role].pop("time_window")
         plan[role][key] = value.strftime("%H:%M")
     return validate_plan(plan)
