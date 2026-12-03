@@ -123,3 +123,21 @@ def test_failed_legacy_plan_migration_rolls_back(tmp_path):
     repo = SqliteDestinationRepository(database, legacy_plan=path)
     from saved_plans import SavedPlans
     assert SavedPlans(repo).list()[0]["plan"] == migrate_legacy_plan(plan)
+
+
+def test_upgrade_v2_preserves_plan_identity(tmp_path):
+    import json
+    import sqlite3
+    from sqlite_destinations import SqliteDestinationRepository
+    from saved_plans import SavedPlans
+    database = tmp_path / "catalog.db"
+    SqliteDestinationRepository(database)
+    old = {"timezone": "Europe/Zurich", "start": {"location": "A", "time_window": ["2026-12-01T08:00", "2026-12-01T09:00"]},
+           "end": {"location": "B", "time_window": ["2026-12-01T16:00", "2026-12-01T18:00"]}, "stops": []}
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO route_plans VALUES (?, ?, ?, ?)", ("existing", "Trip", "trip", json.dumps(old)))
+        db.execute("PRAGMA user_version=2")
+    repo = SqliteDestinationRepository(database)
+    assert SavedPlans(repo).list() == [{"id": "existing", "name": "Trip", "plan": migrate_legacy_plan(old)}]
+    with sqlite3.connect(database) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
