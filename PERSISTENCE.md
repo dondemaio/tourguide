@@ -48,3 +48,7 @@ The TourGuide service runs with those IDs; OSRM is unchanged. Direct Compose inv
 can set TOURGUIDE_UID and TOURGUIDE_GID explicitly (defaults are 1000:1000).
 Existing root-owned database and cache files are not automatically changed. Stop the
 application and correct ownership of the affected files and directories before restarting.
+
+## Schema version 3
+
+Existing route definitions are converted transactionally to a shared date, fixed departure_time and latest_arrival_time. The earliest old start and latest old end are converted to the plan timezone and truncated to minute precision; the other bounds are discarded. IDs, names, visits and references remain unchanged. Back up before upgrading. Invalid or ambiguous migrated definitions abort the upgrade rather than silently changing dates.
