@@ -17,6 +17,7 @@ const context = vm.createContext({document, Intl, Date, console});
 // Evaluate the real editor functions without attaching browser event handlers or starting network requests.
 vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
 function run(code) { return vm.runInContext(code, context); }
+run("globalThis.realScheduleValidation=scheduleValidation");
 function setup() {
     run(`working = {date:"2026-12-03",timezone:"Europe/Zurich", start:{location:"A",departure_time:"08:00"}, end:{location:"B",latest_arrival_time:"19:00"}, stops:[]};
     $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
@@ -101,4 +102,26 @@ test("endpoint timestamps use unambiguous 24-hour times", () => {
     assert.equal(run('validClockTimestamp("2026-12-03T10:10 PM")'),false);
     assert.equal(run('validClockTimestamp("2026-12-03T25:10")'),false);
     assert.equal(run('validClockTimestamp("2026-12-03T10:70")'),false);
+});
+
+test("obsolete validation responses cannot overwrite newer feedback", async () => {
+    setup();
+    const original=run("scheduleValidation");
+    // Restore the real function after the rescheduling test stub.
+    run("scheduleValidation=globalThis.realScheduleValidation");
+    run(`globalThis.pendingTimers=[]; globalThis.pendingRequests=[]; globalThis.feedback=[];
+        clearTimeout=()=>{};
+        globalThis.setTimeout=fn=>{pendingTimers.push(fn);return pendingTimers.length;};
+        request=()=>new Promise(resolve=>pendingRequests.push(resolve));
+        showIssues=issues=>feedback.push(issues);
+        scheduleValidation();`);
+    const first=run("pendingTimers.shift()()");
+    run("scheduleValidation()");
+    const second=run("pendingTimers.shift()()");
+    run('pendingRequests[1]({issues:["new"]})');
+    await second;
+    run('pendingRequests[0]({issues:["old"]})');
+    await first;
+    assert.equal(run("JSON.stringify(feedback)"),'[["new"]]');
+    context.scheduleValidation=original;
 });
