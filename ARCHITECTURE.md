@@ -15,7 +15,7 @@ Tourguide is a locally deployable Web application for discovering, maintaining, 
 
 The existing Python application reads YAML configuration and waypoint definitions, expands opening hours into dated time windows, uses OR-Tools for optimization and provides interchangeable geocoding, travel cost and rendering backends. Docker supports local OSRM routing; `./download-osm.sh` downloads the Switzerland OSM extract. Correctness and integration coverage still need review.
 
-Keep the existing CLI working during the foundational work as a temporary execution entry point. Do not develop new CLI-specific features. Retire it once its existing workflows are covered by the Web UI. Retain infrastructure and administration scripts.
+The route calculation CLI is retired. The Web UI and REST API cover its workflows; run.sh starts the local Web server. Infrastructure and administration scripts remain.
 
 ## Target architecture
 
@@ -54,7 +54,7 @@ A destination has a stable ID and identifying information such as a name, addres
 
 A route plan references stored destinations or inline locations and specifies visit durations, priorities, overrides, start/end locations and temporal constraints. Keep visit-specific settings separate from reusable destination attributes.
 
-YAML is the initial persistence option, not a permanent requirement. Support SQLite and PostgreSQL or comparable database implementations behind the same repository interfaces when needed. Keep storage-specific queries and transactions inside adapters. YAML and CSV remain exchange formats independently of storage. Preserve stable identifiers and avoid lost updates when changing persistence.
+SQLite is the authoritative persistence for destinations and saved plans. Legacy YAML is imported once through versioned migrations. Support SQLite and PostgreSQL or comparable database implementations behind the same repository interfaces when needed. Keep storage-specific queries and transactions inside adapters. YAML and CSV remain exchange formats independently of storage. Preserve stable identifiers and avoid lost updates when changing persistence.
 
 ## Planning and optimization
 
