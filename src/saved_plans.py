@@ -6,6 +6,8 @@ from destinations import normalize_metadata
 from planning import _endpoint_window, _duration, PlanValidationError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime
+from copy import deepcopy
+from dateutil.parser import isoparse
 from opening_hours import opening_hours_to_time_windows
 
 
@@ -17,8 +19,15 @@ class Endpoint(StrictModel):
     id: str | None = None
     name: str | None = None
     location: str
-    time_window: list[str] = Field(min_length=2, max_length=2)
     service_minutes: int | float = 0
+
+
+class StartEndpoint(Endpoint):
+    departure_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+class EndEndpoint(Endpoint):
+    latest_arrival_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
 class Visit(StrictModel):
@@ -32,14 +41,29 @@ class Visit(StrictModel):
 class Plan(StrictModel):
     timezone: str
     same_start_location: bool = False
-    start: Endpoint
-    end: Endpoint
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start: StartEndpoint
+    end: EndEndpoint
     stops: list[Visit]
 
 
 def invalid_field(field, message):
     raise PlanValidationError([{"field": field, "code": "INVALID_INPUT",
                                 "message": message, "severity": "error"}])
+
+
+def migrate_legacy_plan(plan):
+    plan = deepcopy(plan)
+    zone = ZoneInfo(plan["timezone"])
+    start = datetime.fromtimestamp(_endpoint_window(plan["start"], zone)[0], zone)
+    end = datetime.fromtimestamp(_endpoint_window(plan["end"], zone)[1], zone)
+    if start.date() != end.date():
+        raise ValueError("Cannot migrate a multi-day plan")
+    plan["date"] = start.date().isoformat()
+    for role, key, value in (("start", "departure_time", start), ("end", "latest_arrival_time", end)):
+        plan[role].pop("time_window")
+        plan[role][key] = value.strftime("%H:%M")
+    return validate_plan(plan)
 
 
 def validate_plan(plan):
@@ -53,16 +77,18 @@ def validate_plan(plan):
     for role in ("start", "end"):
         if not plan[role]["location"].strip() and not (role == "end" and plan.get("same_start_location")):
             invalid_field(role + ".location", "Endpoint location is required")
+    from planning import endpoint_windows
+    windows = endpoint_windows(plan)
     try:
-        low, high = _endpoint_window(plan["start"], zone)
+        low, high = _endpoint_window(windows["start"], zone)
     except ValueError as exc:
-        invalid_field("start.time_window", str(exc))
+        invalid_field("start.departure_time", str(exc))
     try:
-        end_low, end_high = _endpoint_window(plan["end"], zone)
+        end_low, end_high = _endpoint_window(windows["end"], zone)
     except ValueError as exc:
-        invalid_field("end.time_window", str(exc))
+        invalid_field("end.latest_arrival_time", str(exc))
     if not low <= high <= end_high or not low <= end_low <= end_high:
-        invalid_field("end.time_window", "Invalid start/end planning windows")
+        invalid_field("end.latest_arrival_time", "Arrival deadline precedes departure")
     day = datetime.fromtimestamp(low, zone).date()
     if datetime.fromtimestamp(end_high, zone).date() != day or end_high - low > 86400:
         invalid_field("date", "Only single-day plans are supported")
