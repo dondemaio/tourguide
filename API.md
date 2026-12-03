@@ -14,18 +14,14 @@ For development, run docker/compose-up-build.sh or the equivalent command:
 docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml up --build -d
 ```
 
-The default image contains its source. The development override mounts src and enables reload. Data, configuration and cache remain mounted. The CLI remains available with:
-
-```sh
-docker compose -f docker/tourguide.yml exec tourguide python src/main.py
-```
+The default image contains its source. The development override mounts src and enables reload. Data, configuration and cache remain mounted. The calculation CLI is retired.
 
 ## Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | /api/health | Process health |
-| GET | /api/plans/default | Existing YAML plan |
+| GET | /api/plans/default | First saved plan |
 | POST | /api/routes | Calculate and render submitted plan |
 | GET | /api/destinations | List destinations |
 | GET | /api/destinations/{key} | Retrieve destination |
@@ -36,13 +32,13 @@ docker compose -f docker/tourguide.yml exec tourguide python src/main.py
 | POST | /api/import/commit | Commit selected reviewed candidates |
 | POST | /api/export | Export YAML or CSV, optionally selected IDs |
 
-Route responses contain route and rendering; rendering is provider-specific. The existing plan schema is used. The default plan endpoint reads the configured YAML file; it is transitional until saved-plan CRUD is introduced. There is no /api/plans collection endpoint yet. Destination IDs must match [A-Za-z0-9_-][A-Za-z0-9_.-]*; this applies equally to API writes and imports. Import review accepts content and format; commit accepts candidates and selected_indices. Commit revalidates against current repository contents. Candidate payloads are not authorization tokens.
+Route responses contain route and rendering; rendering is provider-specific. The saved-plan schema is used. Destination IDs must match [A-Za-z0-9_-][A-Za-z0-9_.-]*; this applies equally to API writes and imports. Import review accepts content and format; commit accepts candidates and selected_indices. Commit revalidates against current repository contents. Candidate payloads are not authorization tokens.
 
 ## Deployment limitations
 
-Trusted local single-user use only. No authentication, authorization, cross-process write locking, request quotas or saved-plan CRUD yet. Run one server worker; writes through one application instance are serialized, but external file edits and separate CLI writers are not coordinated. Deleting destinations can invalidate existing plans. Do not expose this API publicly. The host API port is bound to loopback. Provider configuration and credentials are not exposed by an endpoint. Configuration is loaded at startup; restart after changing it. Provider failures are returned without raw upstream exception details.
+Trusted local single-user use only. No authentication, authorization, request quotas or optimistic concurrency control. Run one server worker; writes through one application instance are serialized, but external file edits and separate CLI writers are not coordinated. Deleting referenced destinations is blocked. Do not expose this API publicly. The host API port is bound to loopback. Provider configuration and credentials are not exposed by an endpoint. Configuration is loaded at startup; restart after changing it. Provider failures are returned without raw upstream exception details.
 
-The Web UI and saved plans are subsequent roadmap tasks.
+
 
 
 ## Saved plans and preliminary validation
@@ -61,3 +57,15 @@ that the preliminary checks passed, not that a complete route exists.
 Structurally valid but infeasible definitions can still be saved.
 The same_start_location flag resolves the effective end location from start
 without overwriting the independently stored end location.
+
+## Single-day plan definition
+
+```yaml
+date: "2026-12-03"
+timezone: Europe/Zurich
+start: {location: Example, departure_time: "10:00"}
+end: {location: Example, latest_arrival_time: "18:00"}
+stops: []
+```
+
+Times are local HH:mm, with fixed departure and a hard arrival deadline. Earlier completion is allowed. Ambiguous or nonexistent local times are rejected. Legacy time_window fields are migration inputs only, not accepted by the public API.
