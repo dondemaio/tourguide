@@ -165,7 +165,7 @@ async function calculate() {
     if (busy || !working) return;
     busy = true;
     clearTimeout(validationTimer); ++validationRevision;
-    const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
+    const controls = [$("save-plan"), $("saved-plan"), $("new-plan"), $("duplicate-plan"), $("delete-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
     const states = controls.map(n=>n.disabled);
     controls.forEach(n=>n.disabled=true);
     $("calculate").disabled = true;
@@ -410,12 +410,21 @@ async function mutate(action) {
     if (busy || !working) return;
     busy = true;
     clearTimeout(validationTimer); ++validationRevision;
-    const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
+    const buttons = [$("save-plan"), $("saved-plan"), $("new-plan"), $("duplicate-plan"), $("delete-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
     buttons.forEach(b => b.disabled = true);
     $("calculate").disabled = true;
     try {await action();} catch (error) {editorError(error);}
     finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false;}
+}
+function changeDate() {
+    if (!working || busy) return;
+    const day=$("plan-date").value;
+    if(!day) {showWeekday();changed();return;}
+    const old=working.start.time_window[0].slice(0,10);
+    for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
+    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+"T"+(t.match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? ""));
+    showWeekday();changed();renderEditor();
 }
 $("saved-plan").onchange = () => {
     if (!busy && allowDiscard()) choose($("saved-plan").value);
@@ -447,15 +456,7 @@ $("add-visit").onclick = () => {
     if (id) {working.stops.push({destination_id:id, service_minutes:catalog.find(d=>d.id===id)?.default_service_minutes ?? 15}); changed(); renderEditor();}
 };
 $("timezone").oninput = () => {if (!working || busy) return; working.timezone=$("timezone").value;changed();};
-$("plan-date").onchange = () => {
-    if (!working || busy) return;
-    const day=$("plan-date").value;
-    if(!day) {showWeekday();changed();return;}
-    const old=working.start.time_window[0].slice(0,10);
-    for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
-    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+"T"+(t.match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? ""));
-    showWeekday();changed();renderEditor();
-};
+$("plan-date").onchange = changeDate;
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
 initializeMap();
