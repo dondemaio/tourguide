@@ -94,3 +94,11 @@ test("clearing the date invalidates the editor and marks results outdated", () =
     assert.throws(()=>run("readEditor()"),/Select a plan date/);
     assert.equal(run('$("result-state").textContent'),"Results outdated");
 });
+
+test("endpoint timestamps use unambiguous 24-hour times", () => {
+    assert.equal(run('validClockTimestamp("2026-12-03T10:10")'),true);
+    assert.equal(run('validClockTimestamp("2026-12-03T22:10")'),true);
+    assert.equal(run('validClockTimestamp("2026-12-03T10:10 PM")'),false);
+    assert.equal(run('validClockTimestamp("2026-12-03T25:10")'),false);
+    assert.equal(run('validClockTimestamp("2026-12-03T10:70")'),false);
+});
