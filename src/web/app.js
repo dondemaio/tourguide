@@ -263,7 +263,7 @@ function clockPicker(parent,label,value,change,key,allowMidnight=false) {
     attachClockPicker(control,allowMidnight);
     return control;
 }
-const expandedVisits = new WeakSet();
+const expandedVisits = new WeakMap();
 function renderEditor() {
     const endpoints = $("endpoints");
     endpoints.replaceChildren();
@@ -311,9 +311,9 @@ function renderEditor() {
         hoursCell.append(element("span",hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed"));
         const menu = document.createElement("details");
         menu.className="visit-customizations";
-        menu.open=expandedVisits.has(visit) || visit.required===false || visit.opening_hours!==undefined;
+        menu.open=expandedVisits.get(visit) ?? (visit.required===false || visit.opening_hours!==undefined);
         menu.append(element("summary","…"));
-        menu.addEventListener("toggle",()=>{if(menu.open) expandedVisits.add(visit);else expandedVisits.delete(visit);});
+        menu.addEventListener("toggle",()=>{if(menu.isConnected) expandedVisits.set(visit,menu.open);});
         const panel=document.createElement("div");
         panel.className="customization-panel";
         menu.append(panel);
@@ -323,11 +323,11 @@ function renderEditor() {
         field(optionalLine,"Optional visit",visit.required===false,v=>{
             if(v) visit.required=false;
             else {delete visit.required;delete visit.priority;}
-            expandedVisits.add(visit);renderEditor();
+            expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
         const override=field(priorityLine,"Override priority",visit.priority!==undefined,v=>{
             if(v) visit.priority=3;else delete visit.priority;
-            expandedVisits.add(visit);renderEditor();
+            expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
         override.disabled=visit.required!==false;
         const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v;},"number");
@@ -337,7 +337,7 @@ function renderEditor() {
         field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
             if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
             else delete visit.opening_hours;
-            expandedVisits.add(visit);renderEditor();
+            expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
         if (visit.opening_hours !== undefined) {
             const day = $("plan-date").value;
