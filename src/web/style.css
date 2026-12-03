@@ -50,3 +50,14 @@ button:disabled { opacity: .5; cursor: default; }
 
 .visit-table tr[aria-invalid="true"] { background: #fff0ef; outline-offset: -2px; }
 .visit-table tr.visit-warning { background: #fff6dc; }
+
+.sticky-plan { position: sticky; top: 0; z-index: 1100; background: #f2f5f6; padding: 10px 0 6px; border-bottom: 1px solid #ccd5d5; margin-bottom: 12px; }
+.sticky-plan .toolbar { flex-wrap: wrap; }
+.sticky-plan .toolbar > div:last-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sticky-plan #status { max-height: 20vh; overflow-y: auto; white-space: pre-line; }
+.sticky-plan #result-state { margin-bottom: 0; }
+#editor button, .sticky-plan button { min-height: 36px; padding: 6px 12px; }
+#editor input:not([type=checkbox]), #editor select { min-height: 36px; }
+#editor .remove-visit { min-height: 36px; }
+#editor :focus-visible, .sticky-plan :focus-visible { outline: 2px solid #176b69; outline-offset: 2px; }
+@media(max-height: 450px) { .sticky-plan { position: static; } }
