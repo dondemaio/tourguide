@@ -1,12 +1,13 @@
 from destinations import validate_destination
-from saved_plans import insert_plan
+from saved_plans import insert_plan, migrate_legacy_plan
+import json
 from pathlib import Path
 import yaml
 
 
 def migrate(db, version, legacy_repository, insert, legacy_plan=None):
     """Run ordered schema upgrades inside the caller's write transaction."""
-    if version > 2 or version < 0:
+    if version > 3 or version < 0:
         raise RuntimeError(f"Unsupported catalog schema version: {version}")
     if version == 0:
         db.execute("""CREATE TABLE destinations (
@@ -39,5 +40,13 @@ def migrate(db, version, legacy_repository, insert, legacy_plan=None):
         if legacy_plan is not None and Path(legacy_plan).exists():
             with Path(legacy_plan).open(encoding="utf-8") as stream:
                 plan = yaml.safe_load(stream)
-            insert_plan(db, "default", "Imported route", plan)
+            insert_plan(db, "default", "Imported route", migrate_legacy_plan(plan))
         db.execute("PRAGMA user_version = 2")
+
+    if version < 3:
+        for row in db.execute("SELECT id, definition FROM route_plans").fetchall():
+            plan = json.loads(row[1])
+            if "date" not in plan:
+                plan = migrate_legacy_plan(plan)
+                db.execute("UPDATE route_plans SET definition=? WHERE id=?", (json.dumps(plan), row[0]))
+        db.execute("PRAGMA user_version = 3")
