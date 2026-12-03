@@ -1,0 +1,51 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+
+const source = fs.readFileSync("src/web/app.js", "utf8");
+const elements = new Map();
+const document = {
+    getElementById(id) {
+        if (!elements.has(id)) elements.set(id, {value:"", textContent:"", setAttribute(){}, removeAttribute(){}});
+        return elements.get(id);
+    },
+    querySelectorAll() { return []; },
+    querySelector() { return null; }
+};
+const context = vm.createContext({document, Intl, Date, console});
+// Evaluate the real editor functions without attaching browser event handlers or starting network requests.
+vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
+function run(code) { return vm.runInContext(code, context); }
+function setup() {
+    run(`working = {timezone:"Europe/Zurich", start:{location:"A",time_window:["2026-12-03T08:00","2026-12-03T08:00:00"]}, end:{location:"B",time_window:["2026-12-03T18:00","2026-12-03T19:00"]}, stops:[]};
+    $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
+    $("plan-name").value="Example"; active="a";
+    baseline=fingerprint([$("plan-name").value,working,$("plan-date").value]); calculated=fingerprint(working);`);
+}
+test("unchanged valid endpoint timestamps pass editor validation", () => {
+    setup();
+    assert.equal(run("readEditor().start.time_window[0]"), "2026-12-03T08:00");
+    run('working.start.time_window[0]="2026-12-03T"');
+    assert.throws(()=>run("readEditor()"), /valid start time/);
+});
+test("dirty state reverts and result state ignores plan name", () => {
+    setup();
+    run('updateState()');
+    assert.equal(run("dirty"), false);
+    run('working.start.location="C"; updateState()');
+    assert.equal(run("dirty"), true);
+    assert.equal(run('$("result-state").textContent'), "Results outdated");
+    run('working.start.location="A"; updateState()');
+    assert.equal(run("dirty"), false);
+    run('$("plan-name").value="Renamed"; updateState()');
+    assert.equal(run("dirty"), true);
+    assert.equal(run('$("result-state").textContent'), "Results up to date");
+});
+test("fingerprints ignore object key order but preserve array order", () => {
+    assert.equal(run('fingerprint({a:1,b:2})'),run('fingerprint({b:2,a:1})'));
+    assert.notEqual(run('fingerprint([1,2])'),run('fingerprint([2,1])'));
+});
+test("date exceptions override weekly hours", () => {
+    assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
+});
