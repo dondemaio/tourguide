@@ -69,3 +69,9 @@ test("calculation progress survives preliminary validation", async () => {
     assert.equal(run('$("result-state").textContent'),"Results up to date");
     assert.equal(run("busy"),false);
 });
+
+ test("itinerary labels do not duplicate endpoint roles", () => {
+    assert.equal(run('itineraryName({name:"start",role:"start"})'),"Start");
+    assert.equal(run('itineraryName({name:"end",role:"end"})'),"End");
+    assert.equal(run('itineraryName({name:"Museum",role:"visit"})'),"Museum");
+});
