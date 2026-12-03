@@ -78,12 +78,13 @@ def test_optional_closed_visit_is_omitted():
     assert prepared.omitted == [(0, "no_fitting_opening_window")]
 
 
-def test_optional_alternatives_share_penalty():
+@pytest.mark.parametrize("priority,penalty", [(1,9000),(2,7200),(3,5400),(4,3600),(5,1800)])
+def test_optional_alternatives_share_penalty(priority, penalty):
     data = plan(["09:00-10:00", "11:00-12:00"])
-    data["stops"][0].update(required=False, priority=5)
+    data["stops"][0].update(required=False, priority=priority)
     result = prepare_plan(data)
     assert result.groups == []
-    assert result.optional_groups == [([1, 2], 9000)]
+    assert result.optional_groups == [([1, 2], penalty)]
 
 
 @pytest.mark.parametrize("priority", [0, 6, True, 1.5])
