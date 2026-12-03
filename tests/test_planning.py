@@ -138,3 +138,25 @@ def test_preliminary_diagnostics(times, code):
     prepared = prepare_plan(data, issues)
     assert issues[0]["severity"] == "warning"
     assert prepared.omitted == [(0, "no_fitting_opening_window")]
+
+
+def test_fixed_departure_and_deadline_translation():
+    from planning import prepare_plan
+    plan = {"date": "2026-12-03", "timezone": "Europe/Zurich",
+            "start": {"location": "A", "departure_time": "10:00"},
+            "end": {"location": "B", "latest_arrival_time": "10:10"}, "stops": []}
+    prepared = prepare_plan(plan)
+    assert prepared.windows == [(0, 0), (0, 600)]
+    assert "time_window" not in plan["start"]
+
+
+def test_required_visit_longer_than_entire_day_is_rejected():
+    from planning import prepare_plan, PlanValidationError
+    plan = {"date": "2026-12-03", "timezone": "Europe/Zurich",
+            "start": {"location": "A", "departure_time": "10:00"},
+            "end": {"location": "B", "latest_arrival_time": "10:10"},
+            "stops": [{"id": "a", "name": "Museum", "location": "C",
+                       "service_minutes": 30,
+                       "opening_hours": [{"days": ["Thu"], "times": ["08:00-18:00"]}]}]}
+    with pytest.raises(PlanValidationError, match="within the planning period"):
+        prepare_plan(plan)
