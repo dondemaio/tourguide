@@ -36,6 +36,12 @@ DEFAULT_PRIORITY = 3
 PRIORITY_PENALTY_SECONDS = 1800
 
 
+def priority_penalty(priority: int) -> int:
+    """Priority 1 is highest; priority 5 is lowest."""
+    return (6 - priority) * PRIORITY_PENALTY_SECONDS
+
+
+
 @dataclass
 class PreparedPlan:
     nodes: list
@@ -139,7 +145,7 @@ def prepare_plan(data, issues=None):
                 continue
             continue
         if not required:
-            optional_groups.append((indices, priority * PRIORITY_PENALTY_SECONDS))
+            optional_groups.append((indices, priority_penalty(priority)))
         elif len(indices) > 1:
             groups.append(indices)
     if issues is not None:
