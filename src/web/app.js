@@ -240,12 +240,14 @@ function allowDiscard() {
 function blankPlan() {
     const day = new Date().toLocaleDateString("sv-SE");
     return {timezone: "Europe/Zurich", start: {location: "", time_window: [day+"T08:00", day+"T08:00"]},
-        end: {location: "", time_window: [day+"T18:00", day+"T23:00"]}, stops: []};
+        end: {location: "", time_window: [day+"T08:00", day+"T18:00"]}, stops: []};
 }
 function choose(key) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
+    working.start.time_window[1]=working.start.time_window[0];
+    working.end.time_window[0]=working.start.time_window[0];
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
@@ -257,6 +259,18 @@ function choose(key) {
     updateState();
     status("Plan loaded. Calculate to update results.");
     scheduleValidation();
+}
+function clockPicker(parent,label,value,change,key) {
+    const wrapper=element("label",label+" ");
+    const hours=document.createElement("select"), minutes=document.createElement("select");
+    for(let i=0;i<24;i++){const v=String(i).padStart(2,"0");hours.append(new Option(v,v));}
+    for(let i=0;i<60;i++){const v=String(i).padStart(2,"0");minutes.append(new Option(v,v));}
+    hours.value=value.slice(0,2);minutes.value=value.slice(3,5);
+    hours.setAttribute("aria-label",label+" hour");minutes.setAttribute("aria-label",label+" minute");
+    wrapper.dataset.field=key;
+    hours.onchange=minutes.onchange=()=>change(hours.value+":"+minutes.value);
+    wrapper.append(hours,document.createTextNode(":"),minutes);
+    parent.append(wrapper);
 }
 function renderEditor() {
     const endpoints = $("endpoints");
@@ -278,10 +292,15 @@ function renderEditor() {
         };
         select.disabled = location.disabled;
         row.append(select);
-        for (const [i,label] of ["Earliest","Latest"].entries()) {
-            const input = field(row,label,node.time_window[i].match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? "",v => {node.time_window[i] = $("plan-date").value+"T"+v.trim();},"text");
-            input.placeholder = "HH:MM"; input.title = "24-hour time (HH:MM or HH:MM:SS)"; input.size = 10; input.maxLength = 8; input.dataset.field = role+".time_window."+i;
-        }
+        const index = role === "start" ? 0 : 1;
+        const label = role === "start" ? "Departure time" : "Arrival deadline";
+        const value = node.time_window[index].slice(11,16);
+        clockPicker(row, label, value, v => {
+            const day = $("plan-date").value;
+            node.time_window = role === "start" ? [day+"T"+v,day+"T"+v] : [day+"T"+working.start.time_window[0].slice(11,16),day+"T"+v];
+            if(role==="start") working.end.time_window[0]=day+"T"+v;
+            changed();
+        }, role+".time_window."+index);
         if (role === "end") {
             field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
         }
