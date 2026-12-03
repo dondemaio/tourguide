@@ -20,3 +20,8 @@ jobs:
             requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check src/web/app.js
+      - run: node --test tests/route-editor.test.cjs
