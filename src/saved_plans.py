@@ -3,7 +3,7 @@ import sqlite3
 from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from destinations import normalize_metadata
-from planning import _endpoint_window, _duration
+from planning import _endpoint_window, _duration, PlanValidationError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime
 from opening_hours import opening_hours_to_time_windows
@@ -37,39 +37,59 @@ class Plan(StrictModel):
     stops: list[Visit]
 
 
+def invalid_field(field, message):
+    raise PlanValidationError([{"field": field, "code": "INVALID_INPUT",
+                                "message": message, "severity": "error"}])
+
+
 def validate_plan(plan):
     try:
         plan = Plan.model_validate(normalize_metadata(plan)).model_dump(exclude_none=True, exclude_unset=True)
         zone = ZoneInfo(plan["timezone"])
-    except (ValidationError, ZoneInfoNotFoundError) as exc:
-        raise ValueError("Invalid route definition: " + str(exc)) from exc
-    if not plan["start"]["location"].strip() or (not plan.get("same_start_location") and not plan["end"]["location"].strip()):
-        raise ValueError("Endpoint location is required")
-    low, high = _endpoint_window(plan["start"], zone)
-    end_low, end_high = _endpoint_window(plan["end"], zone)
+    except ValidationError as exc:
+        raise PlanValidationError([{"field": ".".join(map(str, e["loc"])), "code": "INVALID_INPUT", "message": e["msg"], "severity": "error"} for e in exc.errors()]) from exc
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        invalid_field("timezone", str(exc))
+    for role in ("start", "end"):
+        if not plan[role]["location"].strip() and not (role == "end" and plan.get("same_start_location")):
+            invalid_field(role + ".location", "Endpoint location is required")
+    try:
+        low, high = _endpoint_window(plan["start"], zone)
+    except ValueError as exc:
+        invalid_field("start.time_window", str(exc))
+    try:
+        end_low, end_high = _endpoint_window(plan["end"], zone)
+    except ValueError as exc:
+        invalid_field("end.time_window", str(exc))
     if not low <= high <= end_high or not low <= end_low <= end_high:
-        raise ValueError("Invalid start/end planning windows")
+        invalid_field("end.time_window", "Invalid start/end planning windows")
     day = datetime.fromtimestamp(low, zone).date()
     if datetime.fromtimestamp(end_high, zone).date() != day or end_high - low > 86400:
-        raise ValueError("Only single-day plans are supported")
-    for node in [plan["start"], plan["end"], *plan["stops"]]:
-        _duration(node)
-    for visit in plan["stops"]:
+        invalid_field("date", "Only single-day plans are supported")
+    for field, node in [("start", plan["start"]), ("end", plan["end"]), *((f"stops.{i}", v) for i, v in enumerate(plan["stops"]))]:
+        try:
+            _duration(node)
+        except ValueError as exc:
+            invalid_field(field + ".service_minutes", str(exc))
+    for i, visit in enumerate(plan["stops"]):
         if "priority" in visit and (visit.get("required", True) or not 1 <= visit["priority"] <= 5):
-            raise ValueError("Priority must be 1–5 and applies only to optional visits")
+            invalid_field(f"stops.{i}.priority", "Priority must be 1–5 and applies only to optional visits")
         if "opening_hours" in visit:
-            opening_hours_to_time_windows(visit["opening_hours"], day)
+            try:
+                opening_hours_to_time_windows(visit["opening_hours"], day)
+            except (ValueError, TypeError, KeyError) as exc:
+                invalid_field(f"stops.{i}.opening_hours", str(exc))
     return plan
 
 
 def insert_plan(db, key, name, plan, replace=False):
     if not isinstance(name, str) or not name.strip():
-        raise ValueError("Plan name is required")
+        invalid_field("name", "Plan name is required")
     plan = validate_plan(plan)
     visits = plan.pop("stops")
-    for visit in visits:
+    for i, visit in enumerate(visits):
         if db.execute("SELECT 1 FROM destinations WHERE id=?", (visit["destination_id"],)).fetchone() is None:
-            raise ValueError("Unknown destination: " + visit["destination_id"])
+            invalid_field(f"stops.{i}", "Unknown destination: " + visit["destination_id"])
     try:
         db.execute("INSERT INTO route_plans VALUES (?, ?, ?, ?)" +
                    (" ON CONFLICT(id) DO UPDATE SET name=excluded.name, name_key=excluded.name_key, definition=excluded.definition" if replace else ""),
@@ -78,7 +98,7 @@ def insert_plan(db, key, name, plan, replace=False):
         db.executemany("INSERT INTO route_visits VALUES (?, ?, ?)",
                        [(key, i, v["destination_id"]) for i, v in enumerate(visits)])
     except sqlite3.IntegrityError as exc:
-        raise ValueError("Plan name already exists") from exc
+        invalid_field("name", "Plan name already exists")
 
 
 class SavedPlans:
