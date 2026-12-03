@@ -347,11 +347,25 @@ function renderEditor() {
             else {delete visit.required;delete visit.priority;}
             expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
-        const p=field(optionalLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-optional"); if(badge){badge.textContent="Optional (Prio "+v+")";badge.title="Optional visit, priority "+v;}},"number");
-        p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
+        const p=document.createElement("select");
+        for(let priority=1;priority<=5;priority++) {
+            p.append(new Option(String(priority),String(priority)));
+        }
+        p.value=String(visit.priority??3);
+        p.dataset.field="stops."+i+".priority";
         p.setAttribute("aria-label","Priority (1 highest, 5 lowest)");
         p.title="1 = highest, 5 = lowest";
         p.disabled=visit.required!==false;
+        p.addEventListener("change",()=>{
+            visit.priority=Number(p.value);
+            const badge=summary.querySelector(".customization-optional");
+            if(badge) {
+                badge.textContent="Optional (Prio "+visit.priority+")";
+                badge.title="Optional visit, priority "+visit.priority;
+            }
+            changed();
+        });
+        optionalLine.append(p);
         field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
             if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
             else delete visit.opening_hours;
