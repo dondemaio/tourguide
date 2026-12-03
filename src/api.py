@@ -1,5 +1,6 @@
 import logging
 import os
+from zoneinfo import available_timezones
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -88,6 +89,10 @@ def create_app(application=None):
         # Provider exceptions can contain credentials or private addresses.
         logger.warning("Route provider or application operation failed: %s", type(exc).__name__)
         return JSONResponse(status_code=502, content={"detail": "Route provider or application operation failed"})
+
+    @app.get("/api/timezones")
+    def timezones():
+        return sorted(available_timezones())
 
     @app.get("/api/health")
     def health():
