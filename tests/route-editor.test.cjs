@@ -18,15 +18,15 @@ const context = vm.createContext({document, Intl, Date, console});
 vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
 function run(code) { return vm.runInContext(code, context); }
 function setup() {
-    run(`working = {timezone:"Europe/Zurich", start:{location:"A",time_window:["2026-12-03T08:00","2026-12-03T08:00:00"]}, end:{location:"B",time_window:["2026-12-03T18:00","2026-12-03T19:00"]}, stops:[]};
+    run(`working = {date:"2026-12-03",timezone:"Europe/Zurich", start:{location:"A",departure_time:"08:00"}, end:{location:"B",latest_arrival_time:"19:00"}, stops:[]};
     $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
     $("plan-name").value="Example"; active="a";
     baseline=fingerprint([$("plan-name").value,working,$("plan-date").value]); calculated=fingerprint(working);`);
 }
 test("unchanged valid endpoint timestamps pass editor validation", () => {
     setup();
-    assert.equal(run("readEditor().start.time_window[0]"), "2026-12-03T08:00");
-    run('working.start.time_window[0]="2026-12-03T"');
+    assert.equal(run("readEditor().start.departure_time"), "08:00");
+    run('working.start.departure_time=""');
     assert.throws(()=>run("readEditor()"), /valid start time/);
 });
 test("dirty state reverts and result state ignores plan name", () => {
@@ -79,11 +79,11 @@ test("calculation progress survives preliminary validation", async () => {
 test("rescheduling preserves wall-clock times and custom opening hours", () => {
     setup();
     run(`renderEditor=()=>{}; scheduleValidation=()=>{};
-    working.start.time_window=["2026-12-03T08:00+01:00","2026-12-03T09:00:00+01:00"];
+    working.start.departure_time="08:00";
     working.stops=[{destination_id:"a",opening_hours:[{date:"2026-12-03",times:["10:00-12:00"]}]}];
     $("plan-date").value="2027-07-01"; changeDate();`);
-    assert.equal(run("working.start.time_window[0]"),"2027-07-01T08:00");
-    assert.equal(run("working.start.time_window[1]"),"2027-07-01T09:00:00");
+    assert.equal(run("working.start.departure_time"),"08:00");
+    assert.equal(run("working.date"),"2027-07-01");
     assert.equal(run("working.stops[0].opening_hours[0].date"),"2027-07-01");
     assert.equal(run("working.stops[0].opening_hours[0].times[0]"),"10:00-12:00");
     assert.equal(run("dirty"),true);
