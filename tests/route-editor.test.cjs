@@ -126,9 +126,10 @@ test("obsolete validation responses cannot overwrite newer feedback", async () =
     context.scheduleValidation=original;
 });
 
- test("customization badges distinguish defaults and explicit overrides",()=>{
+ test("customization badges display effective optional priority",()=>{
     setup();
     assert.equal(run("JSON.stringify(customizationBadges({}))"),"[]");
-    assert.equal(run('JSON.stringify(customizationBadges({required:false}).map(b=>b[0]))'),'["Optional"]');
-    assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:3,opening_hours:[]}).map(b=>b[0]))'),'["Optional","Prio 3","Custom hours"]');
+    assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:1}).map(b=>b[0]))'),'["Optional (Prio 1)"]');
+    assert.equal(run('JSON.stringify(customizationBadges({required:false}).map(b=>b[0]))'),'["Optional (Prio 3)"]');
+    assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:3,opening_hours:[]}).map(b=>b[0]))'),'["Optional (Prio 3)","Custom hours"]');
 });
