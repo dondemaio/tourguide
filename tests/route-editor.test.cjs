@@ -75,3 +75,22 @@ test("calculation progress survives preliminary validation", async () => {
     assert.equal(run('itineraryName({name:"end",role:"end"})'),"End");
     assert.equal(run('itineraryName({name:"Museum",role:"visit"})'),"Museum");
 });
+
+test("rescheduling preserves wall-clock times and custom opening hours", () => {
+    setup();
+    run(`renderEditor=()=>{}; scheduleValidation=()=>{};
+    working.start.time_window=["2026-12-03T08:00+01:00","2026-12-03T09:00:00+01:00"];
+    working.stops=[{destination_id:"a",opening_hours:[{date:"2026-12-03",times:["10:00-12:00"]}]}];
+    $("plan-date").value="2027-07-01"; changeDate();`);
+    assert.equal(run("working.start.time_window[0]"),"2027-07-01T08:00");
+    assert.equal(run("working.start.time_window[1]"),"2027-07-01T09:00:00");
+    assert.equal(run("working.stops[0].opening_hours[0].date"),"2027-07-01");
+    assert.equal(run("working.stops[0].opening_hours[0].times[0]"),"10:00-12:00");
+    assert.equal(run("dirty"),true);
+});
+test("clearing the date invalidates the editor and marks results outdated", () => {
+    setup();
+    run('$("plan-date").value=""; changeDate()');
+    assert.throws(()=>run("readEditor()"),/Select a plan date/);
+    assert.equal(run('$("result-state").textContent'),"Results outdated");
+});
