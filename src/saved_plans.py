@@ -3,11 +3,10 @@ import sqlite3
 from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from destinations import normalize_metadata
-from planning import _endpoint_window, _duration, PlanValidationError
+from planning import _endpoint_window, _duration, PlanValidationError, endpoint_windows
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime
 from copy import deepcopy
-from dateutil.parser import isoparse
 from opening_hours import opening_hours_to_time_windows
 
 
@@ -77,7 +76,6 @@ def validate_plan(plan):
     for role in ("start", "end"):
         if not plan[role]["location"].strip() and not (role == "end" and plan.get("same_start_location")):
             invalid_field(role + ".location", "Endpoint location is required")
-    from planning import endpoint_windows
     windows = endpoint_windows(plan)
     try:
         low, high = _endpoint_window(windows["start"], zone)
