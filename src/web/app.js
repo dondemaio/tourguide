@@ -266,8 +266,8 @@ function clockPicker(parent,label,value,change,key,allowMidnight=false) {
 function customizationBadges(visit) {
     const badges=[];
     if(visit.required===false) {
-        badges.push(["Optional","Optional visit"]);
-        if(visit.priority!==undefined) badges.push(["Prio "+visit.priority,"Explicit priority: "+visit.priority]);
+        const priority=visit.priority??3;
+        badges.push(["Optional (Prio "+priority+")","Optional visit, priority "+priority]);
     }
     if(visit.opening_hours!==undefined) {
         const times=hoursFor(visit.opening_hours,$("plan-date").value);
@@ -329,7 +329,7 @@ function renderEditor() {
         badges.className="customization-badges";
         for(const [label,title] of customizationBadges(visit)) {
             const badge=element("span",label);
-            badge.className="customization-badge "+(label==="Optional" ? "customization-optional" : label==="Custom hours" ? "customization-hours" : "customization-priority");
+            badge.className="customization-badge "+(label==="Custom hours" ? "customization-hours" : "customization-optional");
             badge.title=title;
             badges.append(badge);
         }
@@ -341,22 +341,17 @@ function renderEditor() {
         menu.append(panel);
         settings.append(menu);
         const line=()=>{const n=document.createElement("div");n.className="customization-line";panel.append(n);return n;};
-        const optionalLine=line(), priorityLine=line(), hoursLine=line();
+        const optionalLine=line(), hoursLine=line();
         field(optionalLine,"Optional visit",visit.required===false,v=>{
-            if(v) visit.required=false;
+            if(v) {visit.required=false;visit.priority=3;}
             else {delete visit.required;delete visit.priority;}
             expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
-        const override=field(priorityLine,"Override priority",visit.priority!==undefined,v=>{
-            if(v) visit.priority=3;else delete visit.priority;
-            expandedVisits.set(visit,true);renderEditor();
-        },"checkbox");
-        override.disabled=visit.required!==false;
-        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-priority"); if(badge){badge.textContent="Prio "+v;badge.title="Explicit priority: "+v;}},"number");
+        const p=field(optionalLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-optional"); if(badge){badge.textContent="Optional (Prio "+v+")";badge.title="Optional visit, priority "+v;}},"number");
         p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
         p.setAttribute("aria-label","Priority (1 highest, 5 lowest)");
         p.title="1 = highest, 5 = lowest";
-        p.disabled=visit.required!==false || visit.priority===undefined;
+        p.disabled=visit.required!==false;
         field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
             if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
             else delete visit.opening_hours;
