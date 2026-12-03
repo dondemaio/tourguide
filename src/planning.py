@@ -65,8 +65,21 @@ def visit_issue(stop, index, code, message):
             "severity": "error" if stop.get("required", True) else "warning"}
 
 
+def endpoint_windows(data):
+    """Translate the public single-day definition into internal solver windows."""
+    if "date" not in data:
+        return data
+    result = deepcopy(data)
+    start = result["date"] + "T" + result["start"].pop("departure_time")
+    end = result["date"] + "T" + result["end"].pop("latest_arrival_time")
+    result["start"]["time_window"] = [start, start]
+    result["end"]["time_window"] = [start, end]
+    return result
+
+
 def prepare_plan(data, issues=None):
     """Return nodes, relative service-start windows, durations, mandatory groups, epoch, optional groups and omissions."""
+    data = endpoint_windows(data)
     try:
         zone = ZoneInfo(data["timezone"])
     except (KeyError, TypeError, ZoneInfoNotFoundError) as exc:
