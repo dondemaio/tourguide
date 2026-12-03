@@ -239,20 +239,17 @@ function allowDiscard() {
 }
 function blankPlan() {
     const day = new Date().toLocaleDateString("sv-SE");
-    return {timezone: "Europe/Zurich", start: {location: "", time_window: [day+"T08:00", day+"T08:00"]},
-        end: {location: "", time_window: [day+"T08:00", day+"T18:00"]}, stops: []};
+    return {date:day, timezone:"Europe/Zurich", start:{location:"",departure_time:"08:00"}, end:{location:"",latest_arrival_time:"18:00"}, stops:[]};
 }
 function choose(key) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
-    working.start.time_window[1]=working.start.time_window[0];
-    working.end.time_window[0]=working.start.time_window[0];
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
     $("saved-plan").value = active ?? "";
-    $("plan-date").value = working.start.time_window[0].slice(0,10);
+    $("plan-date").value = working.date;
     showWeekday();
     baseline = fingerprint([$("plan-name").value, working, $("plan-date").value]);
     renderEditor();
@@ -292,15 +289,10 @@ function renderEditor() {
         };
         select.disabled = location.disabled;
         row.append(select);
-        const index = role === "start" ? 0 : 1;
-        const label = role === "start" ? "Departure time" : "Arrival deadline";
-        const value = node.time_window[index].slice(11,16);
-        clockPicker(row, label, value, v => {
-            const day = $("plan-date").value;
-            node.time_window = role === "start" ? [day+"T"+v,day+"T"+v] : [day+"T"+working.start.time_window[0].slice(11,16),day+"T"+v];
-            if(role==="start") working.end.time_window[0]=day+"T"+v;
-            changed();
-        }, role+".time_window."+index);
+        const key = role === "start" ? "departure_time" : "latest_arrival_time";
+        clockPicker(row, role === "start" ? "Departure time" : "Arrival deadline", node[key], v => {
+            node[key]=v; changed();
+        }, role+"."+key);
         if (role === "end") {
             field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
         }
@@ -370,10 +362,10 @@ function readEditor() {
     if (!$("plan-date").value) invalid("date","Select a plan date");
     for(const role of ["start","end"]){
         if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
-        for(const [i,t] of plan[role].time_window.entries()) if(!validClockTimestamp(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
-        if(plan[role].time_window[0]>plan[role].time_window[1]) invalid(role+".time_window.1",role+" latest time precedes earliest");
+        const key=role==="start"?"departure_time":"latest_arrival_time";
+        if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(plan[role][key])) invalid(role+"."+key,"Enter a valid "+role+" time");
     }
-    if(plan.start.time_window[1]>plan.end.time_window[1]) invalid("end.time_window.1","Latest arrival precedes latest departure");
+    if(plan.start.departure_time>plan.end.latest_arrival_time) invalid("end.latest_arrival_time","Arrival deadline precedes departure");
     plan.stops.forEach((v,i)=>{if(typeof v.service_minutes !== "undefined" && (typeof v.service_minutes !== "number" || !Number.isFinite(v.service_minutes) || v.service_minutes<0 || v.service_minutes>1440)) invalid("stops."+i+".service_minutes","Invalid visit duration");});
     if(errors.length) throw new Error(errors.join("; "));
     plan.timezone = $("timezone").value.trim();
@@ -445,7 +437,7 @@ function changeDate() {
     if(!day) {showWeekday();changed();return;}
     const old=working.start.time_window[0].slice(0,10);
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
-    for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+"T"+(t.match(/T(\d{2}:\d{2}(?::\d{2})?)/)?.[1] ?? ""));
+    working.date=day;
     showWeekday();changed();renderEditor();
 }
 $("saved-plan").onchange = () => {
