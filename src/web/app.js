@@ -223,6 +223,7 @@ function choose(key) {
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
     $("plan-name").value = record?.name ?? "";
+    if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
     $("saved-plan").value = active ?? "";
     $("plan-date").value = working.start.time_window[0].slice(0,10);
@@ -262,21 +263,27 @@ function renderEditor() {
     }
     const visits = $("visit-editor");
     visits.replaceChildren();
+    $("hours-heading").textContent = ($("weekday").textContent.slice(0,3) || "") + " · Opening hours";
     working.stops.forEach((visit, i) => {
-        const row = document.createElement("fieldset");
+        const row = document.createElement("tr");
+        const cells = Array.from({length:5},()=>document.createElement("td"));
+        row.append(...cells);
+        const [destination,hoursCell,durationCell,settings,actions] = cells;
         const d = catalog.find(d => d.id === visit.destination_id);
-        row.append(element("legend", d?.name ?? visit.destination_id + " (missing)"));
-        const minutes=field(row, "Minutes", visit.service_minutes ?? 0, v => {visit.service_minutes = v;}, "number");
+        destination.append(element("strong", d?.name ?? visit.destination_id + " (missing)"));
+        if(d?.location) destination.append(element("div",d.location));
+        const minutes=field(durationCell, "", visit.service_minutes ?? 0, v => {visit.service_minutes = v;}, "number");
         minutes.min=0;minutes.max=1440;minutes.step="any";minutes.dataset.field="stops."+i+".service_minutes";
-        row.append(element("span", "Catalog hours: "+(hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed")));
+        minutes.setAttribute("aria-label","Visit duration for "+(d?.name ?? visit.destination_id));
+        hoursCell.append(element("span",hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed"));
         const menu = document.createElement("details");
         menu.append(element("summary","…"));
         const option = (label,action) => {const b=element("button",label); b.onclick=()=>{action();changed();renderEditor();};menu.append(b);};
         if (visit.required !== false) option("Make optional",()=>{visit.required=false;});
         if (visit.opening_hours === undefined) option("Override hours",()=>{visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours ?? [],$("plan-date").value)}];});
-        row.append(menu);
-        if (visit.required === false) field(row,"Optional",true,v=>{delete visit.required;delete visit.priority;renderEditor();},"checkbox");
-        if (visit.required === false) field(row, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");
+        actions.append(menu);
+        if (visit.required === false) field(settings,"Optional",true,v=>{delete visit.required;delete visit.priority;renderEditor();},"checkbox");
+        if (visit.required === false) field(settings, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");
         if (visit.opening_hours !== undefined) {
             const day = $("plan-date").value;
             const intervals = hoursFor(visit.opening_hours,day);
@@ -291,11 +298,14 @@ function renderEditor() {
             });
             const add=element("button","Add interval");add.onclick=()=>{intervals.push("09:00-10:00");set();renderEditor();};
             const reset=element("button","Restore catalog hours");reset.onclick=()=>{delete visit.opening_hours;changed();renderEditor();};
-            box.append(add,reset);row.append(box);
+            box.append(add,reset);settings.append(box);
         }
-        const remove = element("button", "Remove");
+        const remove = element("button", "×");
+        remove.className="remove-visit";
+        remove.title="Remove visit";
+        remove.setAttribute("aria-label","Remove "+(d?.name ?? visit.destination_id));
         remove.onclick = () => {working.stops.splice(i, 1); changed(); renderEditor();};
-        row.append(remove);
+        actions.append(remove);
         visits.append(row);
     });
     $("delete-plan").disabled = !active;
@@ -385,6 +395,8 @@ window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefau
 initializeMap();
 $("calculate").addEventListener("click", calculate);
 (async () => {
+    const zones = await request("/api/timezones");
+    $("timezone").replaceChildren(...zones.map(zone=>new Option(zone,zone)));
     catalog = await request("/api/destinations");
     filterCatalog();
     await refreshPlans();
