@@ -267,7 +267,7 @@ function customizationBadges(visit) {
     const badges=[];
     if(visit.required===false) {
         badges.push(["Optional","Optional visit"]);
-        if(visit.priority!==undefined) badges.push(["P"+visit.priority,"Explicit priority: "+visit.priority]);
+        if(visit.priority!==undefined) badges.push(["Prio "+visit.priority,"Explicit priority: "+visit.priority]);
     }
     if(visit.opening_hours!==undefined) {
         const times=hoursFor(visit.opening_hours,$("plan-date").value);
@@ -352,7 +352,7 @@ function renderEditor() {
             expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
         override.disabled=visit.required!==false;
-        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-priority"); if(badge){badge.textContent="P"+v;badge.title="Explicit priority: "+v;}},"number");
+        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-priority"); if(badge){badge.textContent="Prio "+v;badge.title="Explicit priority: "+v;}},"number");
         p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
         p.setAttribute("aria-label","Priority (1–5)");
         p.disabled=visit.required!==false || visit.priority===undefined;
