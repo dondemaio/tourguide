@@ -60,6 +60,8 @@ def test_route_contract(client, monkeypatch):
     endpoint = {"location": "Example", "time_window": ["2026-11-23T09:00", "2026-11-23T10:00"]}
     plan = {"timezone": "Europe/Zurich", "start": endpoint, "end": endpoint,
             "stops": [{"destination_id": "a"}]}
+    from saved_plans import migrate_legacy_plan
+    plan = migrate_legacy_plan(plan)
     assert client.post("/api/routes", json=plan).status_code == 200
     calculate.assert_called_once_with(plan)
     plan["stops"][0]["required"] = "false"
