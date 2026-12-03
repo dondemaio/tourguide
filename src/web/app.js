@@ -354,7 +354,8 @@ function renderEditor() {
         override.disabled=visit.required!==false;
         const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-priority"); if(badge){badge.textContent="Prio "+v;badge.title="Explicit priority: "+v;}},"number");
         p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
-        p.setAttribute("aria-label","Priority (1–5)");
+        p.setAttribute("aria-label","Priority (1 highest, 5 lowest)");
+        p.title="1 = highest, 5 = lowest";
         p.disabled=visit.required!==false || visit.priority===undefined;
         field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
             if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
