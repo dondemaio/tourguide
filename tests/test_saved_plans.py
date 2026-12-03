@@ -93,3 +93,29 @@ def test_validation_without_providers(tmp_path):
         assert result["issues"][0]["severity"] == "warning"
         assert "Europe/Zurich" in client.get("/api/timezones").json()
     assert repo.get("a")["default_service_minutes"] == 30
+
+
+def test_failed_legacy_plan_migration_rolls_back(tmp_path):
+    import sqlite3
+    from sqlite_destinations import SqliteDestinationRepository
+    database = tmp_path / "catalog.db"
+    SqliteDestinationRepository(database)
+    with sqlite3.connect(database) as db:
+        db.execute("DROP TABLE route_visits")
+        db.execute("DROP TABLE route_plans")
+        db.execute("PRAGMA user_version=1")
+    endpoint = {"location": "Example", "time_window": ["2026-12-01T08:00", "2026-12-01T18:00"]}
+    plan = {"timezone": "Europe/Zurich", "start": endpoint, "end": endpoint,
+            "stops": [{"destination_id": "missing"}]}
+    path = tmp_path / "waypoints.yaml"
+    path.write_text(yaml.safe_dump(plan))
+    with pytest.raises(ValueError, match="Unknown destination"):
+        SqliteDestinationRepository(database, legacy_plan=path)
+    with sqlite3.connect(database) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert not db.execute("SELECT name FROM sqlite_master WHERE name IN ('route_plans','route_visits')").fetchall()
+    plan["stops"] = []
+    path.write_text(yaml.safe_dump(plan))
+    repo = SqliteDestinationRepository(database, legacy_plan=path)
+    from saved_plans import SavedPlans
+    assert SavedPlans(repo).list()[0]["plan"] == plan
