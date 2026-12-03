@@ -160,6 +160,9 @@ function status(message, error = false) {
 }
 async function calculate() {
     clearTimeout(validationTimer); ++validationRevision;
+    const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
+    const states = controls.map(n=>n.disabled);
+    controls.forEach(n=>n.disabled=true);
     $("calculate").disabled = true;
     status("Calculating route…");
     try {
@@ -177,6 +180,7 @@ async function calculate() {
         if(error.issues?.length) showIssues(error.issues);
         else status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
     } finally {
+        controls.forEach((n,i)=>n.disabled=states[i]);
         $("calculate").disabled = false;
     }
 }
@@ -199,7 +203,7 @@ function field(parent, label, value, change, type = "text") {
 }
 function updateState() {
     const snapshot = JSON.stringify(working);
-    dirty = JSON.stringify([$("plan-name").value, working]) !== baseline;
+    dirty = JSON.stringify([$("plan-name").value, working, $("plan-date").value]) !== baseline;
     $("dirty-state").textContent = !active ? "Not saved" : dirty ? "Unsaved changes" : "Saved";
     $("result-state").textContent = calculated === null ? "No calculation yet" : calculated === snapshot ? "Results up to date" : "Results outdated";
 }
@@ -235,7 +239,7 @@ function choose(key) {
     $("saved-plan").value = active ?? "";
     $("plan-date").value = working.start.time_window[0].slice(0,10);
     showWeekday();
-    baseline = JSON.stringify([$("plan-name").value, working]);
+    baseline = JSON.stringify([$("plan-name").value, working, $("plan-date").value]);
     renderEditor();
     updateState();
     status("Plan loaded. Calculate to update results.");
@@ -323,11 +327,13 @@ function renderEditor() {
 function readEditor() {
     const plan = clone(working);
     const errors=[];
-    if (!$("plan-date").value) errors.push("Select a plan date");
+
     document.querySelectorAll("[aria-invalid=true]").forEach(n=>n.removeAttribute("aria-invalid"));
     const invalid=(key,message)=>{document.querySelector("[data-field=\""+key+"\"]")?.setAttribute("aria-invalid","true");errors.push(message);};
+    if (!$("plan-date").value) invalid("date","Select a plan date");
     for(const role of ["start","end"]){
         if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
+        for(const [i,t] of plan[role].time_window.entries()) if(!/T\\d{2}:\\d{2}/.test(t)) invalid(role+".time_window."+i,"Enter a valid "+role+" time");
         if(plan[role].time_window[0]>plan[role].time_window[1]) invalid(role+".time_window.1",role+" latest time precedes earliest");
     }
     if(plan.start.time_window[1]>plan.end.time_window[1]) invalid("end.time_window.1","Latest arrival precedes latest departure");
@@ -419,7 +425,7 @@ $("add-visit").onclick = () => {
 $("timezone").oninput = () => {working.timezone=$("timezone").value;changed();};
 $("plan-date").onchange = () => {
     const day=$("plan-date").value;
-    if(!day) return;
+    if(!day) {showWeekday();changed();return;}
     const old=working.start.time_window[0].slice(0,10);
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
     for(const role of ["start","end"]) working[role].time_window=working[role].time_window.map(t=>day+t.slice(10));
