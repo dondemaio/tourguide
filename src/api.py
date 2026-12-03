@@ -19,7 +19,9 @@ from solver import NoRouteFoundError
 logger = logging.getLogger(__name__)
 
 
-from saved_plans import StrictModel, Plan
+from saved_plans import StrictModel, Plan, validate_plan
+from planning import PlanValidationError, prepare_plan
+from destinations import resolve_plan
 
 
 class SavedPlanRequest(StrictModel):
@@ -74,6 +76,10 @@ def create_app(application=None):
     def service(request: Request):
         return request.app.state.application
 
+    @app.exception_handler(PlanValidationError)
+    async def invalid_plan(request, exc):
+        return JSONResponse(status_code=422, content={"detail": str(exc), "issues": exc.issues})
+
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
         return JSONResponse(status_code=422, content={"detail": str(exc)})
@@ -118,6 +124,13 @@ def create_app(application=None):
     def delete_plan(key: str, request: Request):
         service(request).plans.delete(key)
         return Response(status_code=204)
+
+    @app.post("/api/plans/validate")
+    def validate_route(plan: Plan, request: Request):
+        definition = validate_plan(plan.model_dump(exclude_none=True, exclude_unset=True))
+        issues = []
+        prepare_plan(resolve_plan(definition, service(request).repository), issues)
+        return {"issues": issues, "feasible": not any(i["severity"] == "error" for i in issues)}
 
     @app.post("/api/routes")
     def route(plan: Plan, request: Request):
