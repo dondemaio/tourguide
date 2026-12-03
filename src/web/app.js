@@ -435,7 +435,7 @@ function changeDate() {
     if (!working || busy) return;
     const day=$("plan-date").value;
     if(!day) {showWeekday();changed();return;}
-    const old=working.start.time_window[0].slice(0,10);
+    const old=working.date;
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
     working.date=day;
     showWeekday();changed();renderEditor();
