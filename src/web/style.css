@@ -61,3 +61,8 @@ button:disabled { opacity: .5; cursor: default; }
 #editor .remove-visit { min-height: 36px; }
 #editor :focus-visible, .sticky-plan :focus-visible { outline: 2px solid #176b69; outline-offset: 2px; }
 @media(max-height: 450px) { .sticky-plan { position: static; } }
+
+.visit-customizations summary { cursor: pointer; }
+.customization-panel { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.customization-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.customization-line input[type=number] { width: 4.5em; }
