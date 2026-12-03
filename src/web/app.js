@@ -263,6 +263,7 @@ function clockPicker(parent,label,value,change,key,allowMidnight=false) {
     attachClockPicker(control,allowMidnight);
     return control;
 }
+const expandedVisits = new WeakSet();
 function renderEditor() {
     const endpoints = $("endpoints");
     endpoints.replaceChildren();
@@ -309,13 +310,35 @@ function renderEditor() {
         minutes.setAttribute("aria-label","Visit duration for "+(d?.name ?? visit.destination_id));
         hoursCell.append(element("span",hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed"));
         const menu = document.createElement("details");
+        menu.className="visit-customizations";
+        menu.open=expandedVisits.has(visit) || visit.required===false || visit.opening_hours!==undefined;
         menu.append(element("summary","…"));
-        const option = (label,action) => {const b=element("button",label); b.onclick=()=>{action();changed();renderEditor();};menu.append(b);};
-        if (visit.required !== false) option("Make optional",()=>{visit.required=false;});
-        if (visit.opening_hours === undefined) option("Override hours",()=>{visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours ?? [],$("plan-date").value)}];});
-        actions.append(menu);
-        if (visit.required === false) field(settings,"Optional",true,v=>{delete visit.required;delete visit.priority;renderEditor();},"checkbox");
-        if (visit.required === false) {const p=field(settings, "Priority (1–5)", visit.priority ?? 3, v => {visit.priority = v;}, "number");p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";}
+        menu.addEventListener("toggle",()=>{if(menu.open) expandedVisits.add(visit);else expandedVisits.delete(visit);});
+        const panel=document.createElement("div");
+        panel.className="customization-panel";
+        menu.append(panel);
+        settings.append(menu);
+        const line=()=>{const n=document.createElement("div");n.className="customization-line";panel.append(n);return n;};
+        const optionalLine=line(), priorityLine=line(), hoursLine=line();
+        field(optionalLine,"Optional visit",visit.required===false,v=>{
+            if(v) visit.required=false;
+            else {delete visit.required;delete visit.priority;}
+            expandedVisits.add(visit);renderEditor();
+        },"checkbox");
+        const override=field(priorityLine,"Override priority",visit.priority!==undefined,v=>{
+            if(v) visit.priority=3;else delete visit.priority;
+            expandedVisits.add(visit);renderEditor();
+        },"checkbox");
+        override.disabled=visit.required!==false;
+        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v;},"number");
+        p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
+        p.setAttribute("aria-label","Priority (1–5)");
+        p.disabled=visit.required!==false || visit.priority===undefined;
+        field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
+            if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
+            else delete visit.opening_hours;
+            expandedVisits.add(visit);renderEditor();
+        },"checkbox");
         if (visit.opening_hours !== undefined) {
             const day = $("plan-date").value;
             const intervals = hoursFor(visit.opening_hours,day);
@@ -330,8 +353,7 @@ function renderEditor() {
                 const del=element("button","Remove interval");del.onclick=()=>{intervals.splice(j,1);set();renderEditor();};box.append(del);
             });
             const add=element("button","Add interval");add.onclick=()=>{intervals.push("09:00-10:00");set();renderEditor();};
-            const reset=element("button","Restore catalog hours");reset.onclick=()=>{delete visit.opening_hours;changed();renderEditor();};
-            box.append(add,reset);settings.append(box);
+            box.append(add);panel.append(box);
         }
         const remove = element("button", "×");
         remove.className="remove-visit";
