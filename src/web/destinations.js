@@ -99,7 +99,7 @@ function slot(row, value = "") {
     const pair = el("span"); pair.className = "slot";
     const [a,b] = value.split("-");
     const from = input("text",a), to = input("text",b);
-    from.placeholder = "08:00"; to.placeholder = "12:00";
+    attachClockPicker(from); attachClockPicker(to,true);
     from.setAttribute("aria-label","From"); to.setAttribute("aria-label","To");
     pair.append(from,el("span","–"),to,button("×",()=>{pair.remove();dirty=true;scheduleEdited=true;validateForm();}));
     for (const [control,end] of [[from,false],[to,true]]) control.addEventListener("blur",()=>{
