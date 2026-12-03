@@ -263,6 +263,18 @@ function clockPicker(parent,label,value,change,key,allowMidnight=false) {
     attachClockPicker(control,allowMidnight);
     return control;
 }
+function customizationBadges(visit) {
+    const badges=[];
+    if(visit.required===false) {
+        badges.push(["Optional","Optional visit"]);
+        if(visit.priority!==undefined) badges.push(["P"+visit.priority,"Explicit priority: "+visit.priority]);
+    }
+    if(visit.opening_hours!==undefined) {
+        const times=hoursFor(visit.opening_hours,$("plan-date").value);
+        badges.push(["Custom hours",times.length ? times.join(", ") : "Closed"]);
+    }
+    return badges;
+}
 const expandedVisits = new WeakMap();
 function renderEditor() {
     const endpoints = $("endpoints");
@@ -312,7 +324,14 @@ function renderEditor() {
         const menu = document.createElement("details");
         menu.className="visit-customizations";
         menu.open=expandedVisits.get(visit) ?? (visit.required===false || visit.opening_hours!==undefined);
-        menu.append(element("summary","…"));
+        const summary=element("summary","…");
+        for(const [label,title] of customizationBadges(visit)) {
+            const badge=element("span",label);
+            badge.className="customization-badge"+(label.startsWith("P") ? " customization-priority" : label==="Custom hours" ? " customization-hours" : "");
+            badge.title=title;
+            summary.append(document.createTextNode(" "),badge);
+        }
+        menu.append(summary);
         menu.addEventListener("toggle",()=>{if(menu.isConnected) expandedVisits.set(visit,menu.open);});
         const panel=document.createElement("div");
         panel.className="customization-panel";
@@ -330,7 +349,7 @@ function renderEditor() {
             expandedVisits.set(visit,true);renderEditor();
         },"checkbox");
         override.disabled=visit.required!==false;
-        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v;},"number");
+        const p=field(priorityLine,"",visit.priority??3,v=>{visit.priority=v; const badge=summary.querySelector(".customization-priority"); if(badge){badge.textContent="P"+v;badge.title="Explicit priority: "+v;}},"number");
         p.min=1;p.max=5;p.step=1;p.dataset.field="stops."+i+".priority";
         p.setAttribute("aria-label","Priority (1–5)");
         p.disabled=visit.required!==false || visit.priority===undefined;
@@ -345,7 +364,7 @@ function renderEditor() {
             const box = document.createElement("div");
             box.dataset.field="stops."+i+".opening_hours";
             box.append(element("strong","Custom hours"));
-            const set = () => {visit.opening_hours=[{date:day,times:intervals}];changed();};
+            const set = () => {visit.opening_hours=[{date:day,times:intervals}]; const badge=summary.querySelector(".customization-hours"); if(badge) badge.title=intervals.join(", ") || "Closed"; changed();};
             intervals.forEach((range,j)=>{
                 const [start,end]=range.split("-");
                 clockPicker(box,"From",start,v=>{intervals[j]=v+"-"+intervals[j].split("-")[1];set();},box.dataset.field);
