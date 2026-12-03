@@ -114,3 +114,27 @@ def test_date_only_timestamp_rejected():
     data["start"]["time_window"] = ["2026-11-23"] * 2
     with pytest.raises(ValueError, match="include a time"):
         prepare_plan(data)
+
+
+@pytest.mark.parametrize("times,code", [
+    ([], "CLOSED"),
+    (["09:00-09:20"], "VISIT_TOO_LONG"),
+    (["18:00-19:00"], "OUTSIDE_PLAN_WINDOW"),
+])
+def test_preliminary_diagnostics(times, code):
+    from planning import PlanValidationError
+    data = plan(times)
+    data["stops"][0]["name"] = "Museum"
+    issues = []
+    prepare_plan(data, issues)
+    assert issues[0]["code"] == code
+    assert issues[0]["field"] == "stops.0"
+    assert "Museum" in issues[0]["message"]
+    assert issues[0]["severity"] == "error"
+    with pytest.raises(PlanValidationError):
+        prepare_plan(data)
+    data["stops"][0]["required"] = False
+    issues = []
+    prepared = prepare_plan(data, issues)
+    assert issues[0]["severity"] == "warning"
+    assert prepared.omitted == [(0, "no_fitting_opening_window")]
