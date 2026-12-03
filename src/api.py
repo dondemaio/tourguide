@@ -134,7 +134,7 @@ def create_app(application=None):
 
     @app.post("/api/routes")
     def route(plan: Plan, request: Request):
-        return service(request).calculate(plan.model_dump(exclude_none=True, exclude_unset=True))
+        return service(request).calculate(validate_plan(plan.model_dump(exclude_none=True, exclude_unset=True)))
 
     @app.get("/api/destinations")
     def destinations(request: Request):
