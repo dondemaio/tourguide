@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from backends.factory import create_geocoder, create_cost_provider, create_route_renderer
 from destinations import resolve_plan
-from planning import prepare_plan, DEFAULT_PRIORITY, PRIORITY_PENALTY_SECONDS
+from planning import prepare_plan, DEFAULT_PRIORITY, priority_penalty
 from solver import solve_vrptw
 from provider_cache import ProviderCache, geocode_locations, travel_matrix
 
@@ -80,7 +80,7 @@ def calculate_route(plan, repository, config):
         for index, stop in enumerate(resolved["stops"])
         if not stop.get("required", True) and index not in visited
     ]
-    result["objective"] += sum(visit["priority"] * PRIORITY_PENALTY_SECONDS
+    result["objective"] += sum(priority_penalty(visit["priority"])
                                for visit in result["omitted_visits"]
                                if visit["reason"] == "no_fitting_opening_window")
     return result

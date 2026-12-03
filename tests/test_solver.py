@@ -161,3 +161,23 @@ def test_empty_mandatory_group_iterator_rejected():
     with pytest.raises(ValueError, match="empty"):
         solve_vrptw([[0] * 3 for _ in range(3)], [(0, 1000)] * 3,
                     [0] * 3, 1, disjunctions=[iter([])])
+
+
+def test_ten_minute_deadline_rejects_long_round_trip():
+    matrix = [[0, 2884, 0], [2884, 0, 2916], [0, 2916, 0]]
+    with pytest.raises(RuntimeError, match="No feasible route"):
+        solve_vrptw(matrix, [(0, 0), (0, 600), (600, 600)], [0, 1800, 0], 1)
+
+
+def test_ten_minute_deadline_rejects_travel_even_without_service():
+    matrix = [[0, 2884, 0], [2884, 0, 2916], [0, 2916, 0]]
+    with pytest.raises(RuntimeError, match="No feasible route"):
+        solve_vrptw(matrix, [(0, 0), (0, 600), (600, 600)], [0, 0, 0], 1)
+
+
+def test_deadline_does_not_force_waiting_at_end():
+    result = solve_vrptw([[0, 600, 0], [600, 0, 600], [0, 600, 0]],
+                         [(0, 0), (0, 3600), (0, 7200)], [0, 1800, 0], 1)
+    assert result.visits[-1].arrival_seconds == 3000
+    assert result.visits[-1].service_start_seconds == 3000
+    assert result.visits[-1].waiting_seconds == 0

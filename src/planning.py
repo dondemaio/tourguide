@@ -36,6 +36,12 @@ DEFAULT_PRIORITY = 3
 PRIORITY_PENALTY_SECONDS = 1800
 
 
+def priority_penalty(priority: int) -> int:
+    """Priority 1 is highest; priority 5 is lowest."""
+    return (6 - priority) * PRIORITY_PENALTY_SECONDS
+
+
+
 @dataclass
 class PreparedPlan:
     nodes: list
@@ -54,8 +60,34 @@ def _endpoint_window(node, zone):
     return [_timestamp(value, zone) for value in window]
 
 
-def prepare_plan(data):
+class PlanValidationError(ValueError):
+    def __init__(self, issues):
+        self.issues = issues
+        super().__init__("; ".join(issue["message"] for issue in issues))
+
+
+def visit_issue(stop, index, code, message):
+    return {"code": code, "field": f"stops.{index}", "message": message,
+            "severity": "error" if stop.get("required", True) else "warning"}
+
+
+def endpoint_windows(data):
+    """Translate the public single-day definition into internal solver windows."""
+    if "date" not in data:
+        return data
+    result = deepcopy(data)
+    result["start"] = deepcopy(result["start"])
+    result["end"] = deepcopy(result["end"])
+    start = result["date"] + "T" + result["start"].pop("departure_time")
+    end = result["date"] + "T" + result["end"].pop("latest_arrival_time")
+    result["start"]["time_window"] = [start, start]
+    result["end"]["time_window"] = [start, end]
+    return result
+
+
+def prepare_plan(data, issues=None):
     """Return nodes, relative service-start windows, durations, mandatory groups, epoch, optional groups and omissions."""
+    data = endpoint_windows(data)
     try:
         zone = ZoneInfo(data["timezone"])
     except (KeyError, TypeError, ZoneInfoNotFoundError) as exc:
@@ -68,6 +100,7 @@ def prepare_plan(data):
     route_date = datetime.fromtimestamp(start_low, zone).date()
     if datetime.fromtimestamp(end_high, zone).date() != route_date or end_high - start_low > 86400:
         raise ValueError("Only single-day plans of up to 24 hours are supported")
+    diagnostics = []
     nodes = [deepcopy(start)]
     windows = [(0, start_high - start_low)]
     services = [_duration(start)]
@@ -87,9 +120,9 @@ def prepare_plan(data):
         indices = []
         if "opening_hours" not in stop:
             raise ValueError(f"Stop {stop['id']} needs opening_hours")
-        for low, high in opening_hours_to_time_windows(stop["opening_hours"], route_date):
-            opening = _timestamp(low, zone)
-            closing = _timestamp(high, zone)
+        opening_windows = opening_hours_to_time_windows(stop["opening_hours"], route_date)
+        absolute = [(_timestamp(low, zone), _timestamp(high, zone)) for low, high in opening_windows]
+        for opening, closing in absolute:
             earliest = max(start_low, opening)
             latest = min(end_high - duration, closing - max(duration, 1))
             if earliest > latest:
@@ -99,14 +132,26 @@ def prepare_plan(data):
             windows.append((earliest - start_low, latest - start_low))
             services.append(duration)
         if not indices:
+            name = stop.get("name") or stop.get("id", "Visit")
+            if not absolute:
+                code, reason = "CLOSED", "is closed"
+            elif not any(closing - opening >= max(duration, 1) for opening, closing in absolute):
+                code, reason = "VISIT_TOO_LONG", "has no opening window long enough for the visit"
+            else:
+                code, reason = "OUTSIDE_PLAN_WINDOW", "has no opening window fitting the visit within the planning period"
+            diagnostics.append(visit_issue(stop, visit_index, code, f"{name} {reason} on {route_date}"))
             if not required:
                 omitted.append((visit_index, "no_fitting_opening_window"))
                 continue
-            raise ValueError(f"Stop {stop['id']} has no opening window fitting the visit")
+            continue
         if not required:
-            optional_groups.append((indices, priority * PRIORITY_PENALTY_SECONDS))
+            optional_groups.append((indices, priority_penalty(priority)))
         elif len(indices) > 1:
             groups.append(indices)
+    if issues is not None:
+        issues.extend(diagnostics)
+    elif any(issue["severity"] == "error" for issue in diagnostics):
+        raise PlanValidationError(diagnostics)
     nodes.append(deepcopy(end))
     windows.append((end_low - start_low, end_high - start_low))
     services.append(_duration(end))

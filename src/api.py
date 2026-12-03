@@ -1,5 +1,6 @@
 import logging
 import os
+from zoneinfo import available_timezones
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -18,31 +19,14 @@ from solver import NoRouteFoundError
 logger = logging.getLogger(__name__)
 
 
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+from saved_plans import StrictModel, Plan, validate_plan
+from planning import PlanValidationError, prepare_plan
+from destinations import resolve_plan
 
 
-class Endpoint(StrictModel):
-    id: str | None = None
-    name: str | None = None
-    location: str = Field(min_length=1)
-    time_window: list[str] = Field(min_length=2, max_length=2)
-    service_minutes: int | float = 0
-
-
-class Visit(StrictModel):
-    destination_id: str
-    service_minutes: int | float = 0
-    opening_hours: list[dict] | None = None
-    required: bool = True
-    priority: int | None = None
-
-
-class Plan(StrictModel):
-    timezone: str
-    start: Endpoint
-    end: Endpoint
-    stops: list[Visit]
+class SavedPlanRequest(StrictModel):
+    name: str
+    plan: Plan
 
 
 class ImportRequest(StrictModel):
@@ -92,6 +76,10 @@ def create_app(application=None):
     def service(request: Request):
         return request.app.state.application
 
+    @app.exception_handler(PlanValidationError)
+    async def invalid_plan(request, exc):
+        return JSONResponse(status_code=422, content={"detail": str(exc), "issues": exc.issues})
+
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
         return JSONResponse(status_code=422, content={"detail": str(exc)})
@@ -108,6 +96,10 @@ def create_app(application=None):
         logger.warning("Route provider or application operation failed: %s", type(exc).__name__)
         return JSONResponse(status_code=502, content={"detail": "Route provider or application operation failed"})
 
+    @app.get("/api/timezones")
+    def timezones():
+        return sorted(available_timezones())
+
     @app.get("/api/health")
     def health():
         return {"status": "ok"}
@@ -116,9 +108,33 @@ def create_app(application=None):
     def default_plan(request: Request):
         return service(request).default_plan()
 
+    @app.get("/api/plans")
+    def plans(request: Request):
+        return service(request).plans.list()
+
+    @app.post("/api/plans", status_code=201)
+    def add_plan(body: SavedPlanRequest, request: Request):
+        return {"id": service(request).plans.save(body.name, body.plan.model_dump(exclude_none=True, exclude_unset=True))}
+
+    @app.put("/api/plans/{key}")
+    def replace_plan(key: str, body: SavedPlanRequest, request: Request):
+        return {"id": service(request).plans.save(body.name, body.plan.model_dump(exclude_none=True, exclude_unset=True), key)}
+
+    @app.delete("/api/plans/{key}", status_code=204)
+    def delete_plan(key: str, request: Request):
+        service(request).plans.delete(key)
+        return Response(status_code=204)
+
+    @app.post("/api/plans/validate")
+    def validate_route(plan: Plan, request: Request):
+        definition = validate_plan(plan.model_dump(exclude_none=True, exclude_unset=True))
+        issues = []
+        prepare_plan(resolve_plan(definition, service(request).repository), issues)
+        return {"issues": issues, "feasible": not any(i["severity"] == "error" for i in issues)}
+
     @app.post("/api/routes")
     def route(plan: Plan, request: Request):
-        return service(request).calculate(plan.model_dump(exclude_none=True, exclude_unset=True))
+        return service(request).calculate(validate_plan(plan.model_dump(exclude_none=True, exclude_unset=True)))
 
     @app.get("/api/destinations")
     def destinations(request: Request):

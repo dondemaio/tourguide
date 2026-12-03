@@ -7,4 +7,5 @@ declare -r SCRIPT_DIR
 
 export PYTHONPATH=src
 source "${SCRIPT_DIR}/.venv/bin/activate"
-python src/main.py
+cd "${SCRIPT_DIR}"
+exec python -m uvicorn api:app --host 127.0.0.1 --port 8000

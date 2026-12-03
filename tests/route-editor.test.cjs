@@ -1,0 +1,135 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+
+const source = fs.readFileSync("src/web/app.js", "utf8");
+const elements = new Map();
+const document = {
+    getElementById(id) {
+        if (!elements.has(id)) elements.set(id, {value:"", textContent:"", setAttribute(){}, removeAttribute(){}});
+        return elements.get(id);
+    },
+    querySelectorAll() { return []; },
+    querySelector() { return null; }
+};
+const context = vm.createContext({document, Intl, Date, console});
+// Evaluate the real editor functions without attaching browser event handlers or starting network requests.
+vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
+function run(code) { return vm.runInContext(code, context); }
+run("globalThis.realScheduleValidation=scheduleValidation");
+function setup() {
+    run(`working = {date:"2026-12-03",timezone:"Europe/Zurich", start:{location:"A",departure_time:"08:00"}, end:{location:"B",latest_arrival_time:"19:00"}, stops:[]};
+    $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
+    $("plan-name").value="Example"; active="a";
+    baseline=fingerprint([$("plan-name").value,working,$("plan-date").value]); calculated=fingerprint(working);`);
+}
+test("unchanged valid endpoint timestamps pass editor validation", () => {
+    setup();
+    assert.equal(run("readEditor().start.departure_time"), "08:00");
+    run('working.start.departure_time=""');
+    assert.throws(()=>run("readEditor()"), /valid start time/);
+});
+test("dirty state reverts and result state ignores plan name", () => {
+    setup();
+    run('updateState()');
+    assert.equal(run("dirty"), false);
+    run('working.start.location="C"; updateState()');
+    assert.equal(run("dirty"), true);
+    assert.equal(run('$("result-state").textContent'), "Results outdated");
+    run('working.start.location="A"; updateState()');
+    assert.equal(run("dirty"), false);
+    run('$("plan-name").value="Renamed"; updateState()');
+    assert.equal(run("dirty"), true);
+    assert.equal(run('$("result-state").textContent'), "Results up to date");
+});
+test("fingerprints ignore object key order but preserve array order", () => {
+    assert.equal(run('fingerprint({a:1,b:2})'),run('fingerprint({b:2,a:1})'));
+    assert.notEqual(run('fingerprint([1,2])'),run('fingerprint([2,1])'));
+});
+test("date exceptions override weekly hours", () => {
+    assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
+});
+
+test("calculation progress survives preliminary validation", async () => {
+    setup();
+    run(`$("editor").querySelectorAll=()=>[];
+    status=()=>{}; showIssues=()=>{}; display=()=>{};
+    globalThis.clearTimeout=()=>{};
+    request=async url=>{
+        if(url==="/api/plans/validate") {
+            if($("result-state").textContent!=="Validating route…") throw Error("Missing validation progress");
+            return {feasible:true,issues:[]};
+        }
+        if($("result-state").textContent!=="Calculating route…") throw Error("Missing calculation progress");
+        globalThis.calculationReached=true;
+        return {route:{timezone:"Europe/Zurich",solver_status:"success"}};
+    };`);
+    await run("calculate()");
+    assert.equal(run("calculationReached"),true);
+    assert.equal(run('$("result-state").textContent'),"Results up to date");
+    assert.equal(run("busy"),false);
+});
+
+ test("itinerary labels do not duplicate endpoint roles", () => {
+    assert.equal(run('itineraryName({name:"start",role:"start"})'),"Start");
+    assert.equal(run('itineraryName({name:"end",role:"end"})'),"End");
+    assert.equal(run('itineraryName({name:"Museum",role:"visit"})'),"Museum");
+});
+
+test("rescheduling preserves wall-clock times and custom opening hours", () => {
+    setup();
+    run(`renderEditor=()=>{}; scheduleValidation=()=>{};
+    working.start.departure_time="08:00";
+    working.stops=[{destination_id:"a",opening_hours:[{date:"2026-12-03",times:["10:00-12:00"]}]}];
+    $("plan-date").value="2027-07-01"; changeDate();`);
+    assert.equal(run("working.start.departure_time"),"08:00");
+    assert.equal(run("working.date"),"2027-07-01");
+    assert.equal(run("working.stops[0].opening_hours[0].date"),"2027-07-01");
+    assert.equal(run("working.stops[0].opening_hours[0].times[0]"),"10:00-12:00");
+    assert.equal(run("dirty"),true);
+});
+test("clearing the date invalidates the editor and marks results outdated", () => {
+    setup();
+    run('$("plan-date").value=""; changeDate()');
+    assert.throws(()=>run("readEditor()"),/Select a plan date/);
+    assert.equal(run('$("result-state").textContent'),"Results outdated");
+});
+
+test("endpoint timestamps use unambiguous 24-hour times", () => {
+    assert.equal(run('validClockTimestamp("2026-12-03T10:10")'),true);
+    assert.equal(run('validClockTimestamp("2026-12-03T22:10")'),true);
+    assert.equal(run('validClockTimestamp("2026-12-03T10:10 PM")'),false);
+    assert.equal(run('validClockTimestamp("2026-12-03T25:10")'),false);
+    assert.equal(run('validClockTimestamp("2026-12-03T10:70")'),false);
+});
+
+test("obsolete validation responses cannot overwrite newer feedback", async () => {
+    setup();
+    const original=run("scheduleValidation");
+    // Restore the real function after the rescheduling test stub.
+    run("scheduleValidation=globalThis.realScheduleValidation");
+    run(`globalThis.pendingTimers=[]; globalThis.pendingRequests=[]; globalThis.feedback=[];
+        clearTimeout=()=>{};
+        globalThis.setTimeout=fn=>{pendingTimers.push(fn);return pendingTimers.length;};
+        request=()=>new Promise(resolve=>pendingRequests.push(resolve));
+        showIssues=issues=>feedback.push(issues);
+        scheduleValidation();`);
+    const first=run("pendingTimers.shift()()");
+    run("scheduleValidation()");
+    const second=run("pendingTimers.shift()()");
+    run('pendingRequests[1]({issues:["new"]})');
+    await second;
+    run('pendingRequests[0]({issues:["old"]})');
+    await first;
+    assert.equal(run("JSON.stringify(feedback)"),'[["new"]]');
+    context.scheduleValidation=original;
+});
+
+ test("customization badges display effective optional priority",()=>{
+    setup();
+    assert.equal(run("JSON.stringify(customizationBadges({}))"),"[]");
+    assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:1}).map(b=>b[0]))'),'["Optional (Prio 1)"]');
+    assert.equal(run('JSON.stringify(customizationBadges({required:false}).map(b=>b[0]))'),'["Optional (Prio 3)"]');
+    assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:3,opening_hours:[]}).map(b=>b[0]))'),'["Optional (Prio 3)","Custom hours"]');
+});

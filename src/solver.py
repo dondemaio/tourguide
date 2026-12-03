@@ -196,6 +196,8 @@ def solve_vrptw(time_matrix, time_windows, service_times, time_limit_seconds, di
         start = solution.Value(time_dim.CumulVar(idx))
         travel = matrix[visits[-1].node_index][node] if visits else 0
         arrival = visits[-1].departure_seconds + travel if visits else start
+        if not windows[node][0] <= start <= windows[node][1] or arrival > start:
+            raise RuntimeError("Solver returned a schedule violating its time constraints")
         visits.append(ScheduledNode(node, arrival, start, start + services[node],
                                     travel, start - arrival, services[node]))
         if routing.IsEnd(idx):

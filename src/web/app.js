@@ -32,9 +32,12 @@ function element(tag, text) {
 }
 async function request(url, options) {
     const response = await fetch(url, options);
+    if (response.status === 204) return null;
     const data = await response.json();
     if (!response.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        const error = new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        error.issues = data.issues || (Array.isArray(data.detail) ? data.detail.map(i=>({field:i.loc.filter(p=>p!=="body" && p!=="plan").join("."),message:i.msg,severity:"error"})) : []);
+        throw error;
     }
     return data;
 }
@@ -66,6 +69,9 @@ function initializeMap() {
     markers.addTo(map);
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
+}
+function itineraryName(visit) {
+    return visit.role === "start" ? "Start" : visit.role === "end" ? "End" : visit.name;
 }
 function display(data) {
     const route = data.route;
@@ -112,7 +118,7 @@ function display(data) {
     }
     route.visits.forEach((visit, index) => {
         const item = document.createElement("li");
-        const title = element("button", visit.name + " (" + visit.role + ")");
+        const title = element("button", itineraryName(visit));
         title.disabled = true;
         const point = coordinate(visit.resolved_location);
         if (markers && point) {
@@ -151,43 +157,379 @@ function display(data) {
         } catch {}
     }
 }
-async function loadPlan() {
-    const plan = await request("/api/plans/default");
-    const destinations = await request("/api/destinations");
-    const byId = new Map(destinations.map(record => [record.id, record]));
-    const preview = $("preview");
-    preview.replaceChildren();
-    const endpoint = (role, node) => element("li", role + ": " + (node.name || node.location) + " — " + node.location + " — " + (Array.isArray(node.time_window) ? node.time_window.join(" to ") : JSON.stringify(node.time_window)));
-    preview.append(endpoint("Start", plan.start));
-    for (const stop of plan.stops) {
-        const record = byId.get(stop.destination_id);
-        preview.append(element("li", (record ? record.name : stop.destination_id + " (missing destination)") + (record && record.location ? " — " + record.location : "") + " — " + (stop.service_minutes ?? 0) + " min — " + (stop.required === false ? "Optional (priority " + (stop.priority ?? 3) + ")" : "Required")));
-    }
-    preview.append(endpoint("End", plan.end));
-    $("plan").textContent = plan.stops.length + " planned visits · " + plan.timezone + " · " + plan.start.time_window[0];
-    return plan;
-}
 function status(message, error = false) {
     $("status").textContent = message;
     $("status").classList.toggle("error", error);
 }
 async function calculate() {
+    if (busy || !working) return;
+    busy = true;
+    clearTimeout(validationTimer); ++validationRevision;
+    const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
+    const states = controls.map(n=>n.disabled);
+    controls.forEach(n=>n.disabled=true);
     $("calculate").disabled = true;
-    status("Calculating route…");
+    status("");
+    $("result-state").textContent = "Validating route…";
     try {
-        const plan = await loadPlan();
+        const plan = readEditor();
+        const snapshot = JSON.stringify(plan);
+        const check = await request("/api/plans/validate", {method:"POST",headers:{"Content-Type":"application/json"},body:snapshot});
+        showIssues(check.issues);
+        if (!check.feasible) return;
+        $("result-state").textContent = "Calculating route…";
         const data = await request("/api/routes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan)});
         display(data);
-        status("Route calculated · " + data.route.timezone + " · " + data.route.solver_status);
+        calculated = fingerprint(plan);
+        updateState();
+        status(["Route calculated · " + data.route.timezone + " · " + data.route.solver_status, ...check.issues.map(i=>i.message)].join("\n"));
     } catch (error) {
-        status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
+        if(error.issues?.length) showIssues(error.issues);
+        else status("Calculation failed: " + error.message + ". Any displayed result is from the previous calculation.", true);
     } finally {
+        busy = false;
+        updateState();
+        controls.forEach((n,i)=>n.disabled=states[i]);
         $("calculate").disabled = false;
     }
 }
+
+let catalog = [], saved = [], active = null, working = null, dirty = false, baseline = "", calculated = null;
+const clone = value => JSON.parse(JSON.stringify(value));
+function fingerprint(value) {
+    return JSON.stringify(value, (key, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+}
+let busy = false;
+function field(parent, label, value, change, type = "text") {
+    const wrapper = element("label", label + " ");
+    const input = document.createElement("input");
+    input.type = type;
+    if (type === "checkbox") input.checked = value;
+    else input.value = value ?? "";
+    input.addEventListener("input", () => {
+        change(type === "checkbox" ? input.checked : type === "number" ? input.valueAsNumber : input.value);
+        changed();
+    });
+    wrapper.append(input);
+    parent.append(wrapper, document.createTextNode(" "));
+    return input;
+}
+function updateState() {
+    const snapshot = $("plan-date").value ? fingerprint(working) : null;
+    dirty = fingerprint([$("plan-name").value, working, $("plan-date").value]) !== baseline;
+    $("dirty-state").textContent = !active ? "Not saved" : dirty ? "Unsaved changes" : "Saved";
+    $("result-state").textContent = calculated === null ? "No calculation yet" : calculated === snapshot ? "Results up to date" : "Results outdated";
+}
+function changed() { if(working) {updateState(); scheduleValidation();} }
+function showWeekday() {
+    const date = $("plan-date").value;
+    $("weekday").textContent = date ? new Intl.DateTimeFormat("en", {weekday:"long",timeZone:"UTC"}).format(new Date(date+"T12:00Z")) : "";
+}
+function hoursFor(rules, day) {
+    if (!day) return [];
+    const date = new Date(day+"T12:00Z");
+    const weekday = ["sun","mon","tue","wed","thu","fri","sat"][date.getUTCDay()];
+    const matching = rules.filter(r => r.days?.some(d => d.toLowerCase().slice(0,3) === weekday));
+    const exception = rules.find(r => r.date === day);
+    const recurring = matching.filter(r => r.week_of_month === Math.ceil(date.getUTCDate()/7));
+    return (exception ? exception.times : (recurring.length ? recurring : matching.filter(r => r.week_of_month === undefined)).flatMap(r => r.times)).slice().sort();
+}
+function allowDiscard() {
+    return !dirty || confirm("Discard unsaved route changes?");
+}
+function blankPlan() {
+    const day = new Date().toLocaleDateString("sv-SE");
+    return {date:day, timezone:"Europe/Zurich", start:{location:"",departure_time:"08:00"}, end:{location:"",latest_arrival_time:"18:00"}, stops:[]};
+}
+function choose(key) {
+    const record = saved.find(p => p.id === key);
+    active = record?.id ?? null;
+    working = clone(record?.plan ?? blankPlan());
+    $("plan-name").value = record?.name ?? "";
+    if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
+    $("timezone").value = working.timezone;
+    $("saved-plan").value = active ?? "";
+    $("plan-date").value = working.date;
+    showWeekday();
+    baseline = fingerprint([$("plan-name").value, working, $("plan-date").value]);
+    renderEditor();
+    updateState();
+    status("Plan loaded. Calculate to update results.");
+    scheduleValidation();
+}
+function clockPicker(parent,label,value,change,key,allowMidnight=false) {
+    const control=field(parent,label,value,change);
+    control.dataset.field=key;
+    attachClockPicker(control,allowMidnight);
+    return control;
+}
+function customizationBadges(visit) {
+    const badges=[];
+    if(visit.required===false) {
+        const priority=visit.priority??3;
+        badges.push(["Optional (Prio "+priority+")","Optional visit, priority "+priority]);
+    }
+    if(visit.opening_hours!==undefined) {
+        const times=hoursFor(visit.opening_hours,$("plan-date").value);
+        badges.push(["Custom hours",times.length ? times.join(", ") : "Closed"]);
+    }
+    return badges;
+}
+const expandedVisits = new WeakMap();
+function renderEditor() {
+    const endpoints = $("endpoints");
+    endpoints.replaceChildren();
+    for (const role of ["start", "end"]) {
+        const node = working[role];
+        const row = document.createElement("fieldset");
+        row.dataset.field=role;
+        row.append(element("legend", role === "start" ? "Start" : "End"));
+        const location = field(row, "Location", node.location, v => {node.location = v; delete node.name;});
+        location.dataset.field = role+".location";
+        location.disabled = role === "end" && !!working.same_start_location;
+        const select = document.createElement("select");
+        select.append(new Option("Use catalog location…", ""));
+        for (const d of catalog.filter(d => !d.draft && d.location)) select.append(new Option(d.name, d.id));
+        select.onchange = () => {
+            const d = catalog.find(d => d.id === select.value);
+            if (d) {node.location = d.location; node.name = d.name; changed(); renderEditor();}
+        };
+        select.disabled = location.disabled;
+        row.append(select);
+        const key = role === "start" ? "departure_time" : "latest_arrival_time";
+        clockPicker(row, role === "start" ? "Departure time" : "Arrival deadline", node[key], v => {
+            node[key]=v;
+        }, role+"."+key);
+        if (role === "end") {
+            field(row,"Same location as start",!!working.same_start_location,v => {if(v) working.same_start_location=true; else delete working.same_start_location; renderEditor();},"checkbox");
+        }
+        endpoints.append(row);
+    }
+    const visits = $("visit-editor");
+    visits.replaceChildren();
+    $("hours-heading").textContent = ($("weekday").textContent.slice(0,3) || "") + " · Opening hours";
+    working.stops.forEach((visit, i) => {
+        const row = document.createElement("tr");
+        row.dataset.field = "stops."+i;
+        const cells = Array.from({length:5},()=>document.createElement("td"));
+        row.append(...cells);
+        const [destination,hoursCell,durationCell,settings,actions] = cells;
+        const d = catalog.find(d => d.id === visit.destination_id);
+        destination.append(element("strong", d?.name ?? visit.destination_id + " (missing)"));
+        if(d?.location) destination.append(element("div",d.location));
+        const minutes=field(durationCell, "", visit.service_minutes ?? 0, v => {visit.service_minutes = v;}, "number");
+        minutes.min=0;minutes.max=1440;minutes.step="any";minutes.dataset.field="stops."+i+".service_minutes";
+        minutes.setAttribute("aria-label","Visit duration for "+(d?.name ?? visit.destination_id));
+        hoursCell.append(element("span",hoursFor(d?.opening_hours ?? [], $("plan-date").value).join(", ") || "Closed"));
+        const menu = document.createElement("details");
+        menu.className="visit-customizations";
+        menu.open=expandedVisits.get(visit) ?? false;
+        const summary=element("summary","…");
+        const badges=document.createElement("span");
+        badges.className="customization-badges";
+        for(const [label,title] of customizationBadges(visit)) {
+            const badge=element("span",label);
+            badge.className="customization-badge "+(label==="Custom hours" ? "customization-hours" : "customization-optional");
+            badge.title=title;
+            badges.append(badge);
+        }
+        summary.append(badges);
+        menu.append(summary);
+        menu.addEventListener("toggle",()=>{if(menu.isConnected) expandedVisits.set(visit,menu.open);});
+        const panel=document.createElement("div");
+        panel.className="customization-panel";
+        menu.append(panel);
+        settings.append(menu);
+        const line=()=>{const n=document.createElement("div");n.className="customization-line";panel.append(n);return n;};
+        const optionalLine=line(), hoursLine=line();
+        field(optionalLine,"Optional visit",visit.required===false,v=>{
+            if(v) {visit.required=false;visit.priority=3;}
+            else {delete visit.required;delete visit.priority;}
+            expandedVisits.set(visit,true);renderEditor();
+        },"checkbox");
+        const p=document.createElement("select");
+        for(let priority=1;priority<=5;priority++) {
+            p.append(new Option(String(priority),String(priority)));
+        }
+        p.value=String(visit.priority??3);
+        p.dataset.field="stops."+i+".priority";
+        p.setAttribute("aria-label","Priority (1 highest, 5 lowest)");
+        p.title="1 = highest, 5 = lowest";
+        p.disabled=visit.required!==false;
+        p.addEventListener("change",()=>{
+            visit.priority=Number(p.value);
+            const badge=summary.querySelector(".customization-optional");
+            if(badge) {
+                badge.textContent="Optional (Prio "+visit.priority+")";
+                badge.title="Optional visit, priority "+visit.priority;
+            }
+            changed();
+        });
+        optionalLine.append(p);
+        field(hoursLine,"Override opening hours",visit.opening_hours!==undefined,v=>{
+            if(v) visit.opening_hours=[{date:$("plan-date").value,times:hoursFor(d?.opening_hours??[],$("plan-date").value)}];
+            else delete visit.opening_hours;
+            expandedVisits.set(visit,true);renderEditor();
+        },"checkbox");
+        if (visit.opening_hours !== undefined) {
+            const day = $("plan-date").value;
+            const intervals = hoursFor(visit.opening_hours,day);
+            const box = document.createElement("div");
+            box.dataset.field="stops."+i+".opening_hours";
+            box.append(element("strong","Custom hours"));
+            const set = () => {visit.opening_hours=[{date:day,times:intervals}]; const badge=summary.querySelector(".customization-hours"); if(badge) badge.title=intervals.join(", ") || "Closed"; changed();};
+            intervals.forEach((range,j)=>{
+                const [start,end]=range.split("-");
+                clockPicker(box,"From",start,v=>{intervals[j]=v+"-"+intervals[j].split("-")[1];set();},box.dataset.field);
+                clockPicker(box,"To",end,v=>{intervals[j]=intervals[j].split("-")[0]+"-"+v;set();},box.dataset.field,true);
+                const del=element("button","Remove interval");del.onclick=()=>{intervals.splice(j,1);set();renderEditor();};box.append(del);
+            });
+            const add=element("button","Add interval");add.onclick=()=>{intervals.push("09:00-10:00");set();renderEditor();};
+            box.append(add);panel.append(box);
+        }
+        const remove = element("button", "×");
+        remove.className="remove-visit";
+        remove.title="Remove visit";
+        remove.setAttribute("aria-label","Remove "+(d?.name ?? visit.destination_id));
+        remove.onclick = () => {working.stops.splice(i, 1); changed(); renderEditor();};
+        actions.append(remove);
+        visits.append(row);
+    });
+    $("delete-plan").disabled = !active;
+    $("duplicate-plan").disabled = !working;
+}
+function validClockTimestamp(value) {
+    return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value);
+}
+function readEditor() {
+    const plan = clone(working);
+    const errors=[];
+
+    document.querySelectorAll("[aria-invalid=true]").forEach(n=>n.removeAttribute("aria-invalid"));
+    const invalid=(key,message)=>{document.querySelector("[data-field=\""+key+"\"]")?.setAttribute("aria-invalid","true");errors.push(message);};
+    if (!$("plan-date").value) invalid("date","Select a plan date");
+    for(const role of ["start","end"]){
+        if(!(role==="end" && plan.same_start_location) && !plan[role].location.trim()) invalid(role+".location",role+" location is required");
+        const key=role==="start"?"departure_time":"latest_arrival_time";
+        if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(plan[role][key])) invalid(role+"."+key,"Enter a valid "+role+" time");
+    }
+    if(plan.start.departure_time>plan.end.latest_arrival_time) invalid("end.latest_arrival_time","Arrival deadline precedes departure");
+    plan.stops.forEach((v,i)=>{if(typeof v.service_minutes !== "undefined" && (typeof v.service_minutes !== "number" || !Number.isFinite(v.service_minutes) || v.service_minutes<0 || v.service_minutes>1440)) invalid("stops."+i+".service_minutes","Invalid visit duration");});
+    if(errors.length) throw new Error(errors.join("; "));
+    plan.timezone = $("timezone").value.trim();
+    for (const visit of plan.stops) {
+        if (visit._hours !== undefined) {
+            if (visit._hours.trim()) visit.opening_hours = JSON.parse(visit._hours);
+            else delete visit.opening_hours;
+            delete visit._hours;
+        }
+    }
+    return plan;
+}
+function filterCatalog() {
+    const q = $("destination-search").value.toLowerCase();
+    $("destination-choice").replaceChildren();
+    for (const d of catalog.filter(d => !d.draft && d.location && (d.name+" "+d.location).toLowerCase().includes(q)))
+        $("destination-choice").append(new Option(d.name, d.id));
+}
+async function refreshPlans() {
+    saved = await request("/api/plans");
+    $("saved-plan").replaceChildren(new Option("Unsaved plan", ""));
+    for (const p of saved) $("saved-plan").append(new Option(p.name, p.id));
+}
+function showIssues(issues) {
+    document.querySelectorAll(".visit-warning,[aria-invalid=true]").forEach(n=>{n.classList.remove("visit-warning");n.removeAttribute("aria-invalid");});
+    for (const issue of issues) {
+        const fields = [...document.querySelectorAll("[data-field]")];
+        const targets = fields.filter(n=>n.dataset.field===issue.field || n.dataset.field.startsWith(issue.field+"."));
+        if(!targets.length) {const parent=fields.filter(n=>issue.field.startsWith(n.dataset.field+".")).sort((a,b)=>b.dataset.field.length-a.dataset.field.length)[0];if(parent) targets.push(parent);}
+        for(const target of targets) {
+        if(target) {
+            if(issue.severity==="warning") target.classList.add("visit-warning");
+            else target.setAttribute("aria-invalid","true");
+        }
+        }
+    }
+    status(issues.map(i=>i.message).join("\n"),issues.some(i=>i.severity==="error"));
+}
+let validationTimer, validationRevision=0;
+function scheduleValidation() {
+    clearTimeout(validationTimer);
+    const revision=++validationRevision;
+    if (busy || !working) return;
+    validationTimer=setTimeout(async()=>{
+        try {
+            const plan=readEditor();
+            const result=await request("/api/plans/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
+            if(!busy && revision===validationRevision) showIssues(result.issues);
+        } catch(error) {
+            if(!busy && revision===validationRevision) editorError(error);
+        }
+    },350);
+}
+function editorError(error) { if(error.issues?.length) showIssues(error.issues); else status(error.message,true); }
+async function mutate(action) {
+    if (busy || !working) return;
+    busy = true;
+    clearTimeout(validationTimer); ++validationRevision;
+    const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
+    const states = buttons.map(b => b.disabled);
+    buttons.forEach(b => b.disabled = true);
+    $("calculate").disabled = true;
+    try {await action();} catch (error) {editorError(error);}
+    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false; scheduleValidation();}
+}
+function changeDate() {
+    if (!working || busy) return;
+    const day=$("plan-date").value;
+    if(!day) {showWeekday();changed();return;}
+    const old=working.date;
+    for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
+    working.date=day;
+    showWeekday();changed();renderEditor();
+}
+$("saved-plan").onchange = () => {
+    if (!busy && allowDiscard()) choose($("saved-plan").value);
+    else $("saved-plan").value = active ?? "";
+};
+$("new-plan").onclick = () => {if (!busy && allowDiscard()) choose("");};
+$("duplicate-plan").onclick = () => {
+    if (busy || !working) return;
+    active = null;
+    $("saved-plan").value = "";
+    $("plan-name").value += " (copy)";
+    changed(); renderEditor();
+};
+$("delete-plan").onclick = () => {
+    if (busy || !active || !confirm("Delete saved plan?")) return;
+    mutate(async () => {await request("/api/plans/"+encodeURIComponent(active), {method:"DELETE"}); await refreshPlans(); choose(saved[0]?.id);});
+};
+$("save-plan").onclick = () => mutate(async () => {
+    const result = await request("/api/plans"+(active ? "/"+encodeURIComponent(active) : ""), {
+        method: active ? "PUT" : "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({name:$("plan-name").value, plan:readEditor()})
+    });
+    await refreshPlans(); choose(result.id); status("Saved.");
+});
+$("destination-search").oninput = filterCatalog;
+$("add-visit").onclick = () => {
+    if (busy || !working) return;
+    const id = $("destination-choice").value;
+    if (id) {working.stops.push({destination_id:id, service_minutes:catalog.find(d=>d.id===id)?.default_service_minutes ?? 15}); changed(); renderEditor();}
+};
+$("timezone").oninput = () => {if (!working || busy) return; working.timezone=$("timezone").value;changed();};
+$("plan-date").onchange = changeDate;
+$("plan-name").oninput = changed;
+window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
 initializeMap();
 $("calculate").addEventListener("click", calculate);
-loadPlan().then(() => {$("calculate").disabled = false;}).catch(error => {
-    status("Could not load configured plan: " + error.message, true);
+(async () => {
+    const zones = await request("/api/timezones");
+    $("timezone").replaceChildren(...zones.map(zone=>new Option(zone,zone)));
+    catalog = await request("/api/destinations");
+    filterCatalog();
+    await refreshPlans();
+    choose(saved[0]?.id);
     $("calculate").disabled = false;
-});
+    $("save-plan").disabled = false;
+})().catch(error => status("Could not load plans: "+error.message, true));

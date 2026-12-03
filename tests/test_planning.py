@@ -78,12 +78,13 @@ def test_optional_closed_visit_is_omitted():
     assert prepared.omitted == [(0, "no_fitting_opening_window")]
 
 
-def test_optional_alternatives_share_penalty():
+@pytest.mark.parametrize("priority,penalty", [(1,9000),(2,7200),(3,5400),(4,3600),(5,1800)])
+def test_optional_alternatives_share_penalty(priority, penalty):
     data = plan(["09:00-10:00", "11:00-12:00"])
-    data["stops"][0].update(required=False, priority=5)
+    data["stops"][0].update(required=False, priority=priority)
     result = prepare_plan(data)
     assert result.groups == []
-    assert result.optional_groups == [([1, 2], 9000)]
+    assert result.optional_groups == [([1, 2], penalty)]
 
 
 @pytest.mark.parametrize("priority", [0, 6, True, 1.5])
@@ -114,3 +115,49 @@ def test_date_only_timestamp_rejected():
     data["start"]["time_window"] = ["2026-11-23"] * 2
     with pytest.raises(ValueError, match="include a time"):
         prepare_plan(data)
+
+
+@pytest.mark.parametrize("times,code", [
+    ([], "CLOSED"),
+    (["09:00-09:20"], "VISIT_TOO_LONG"),
+    (["18:00-19:00"], "OUTSIDE_PLAN_WINDOW"),
+])
+def test_preliminary_diagnostics(times, code):
+    from planning import PlanValidationError
+    data = plan(times)
+    data["stops"][0]["name"] = "Museum"
+    issues = []
+    prepare_plan(data, issues)
+    assert issues[0]["code"] == code
+    assert issues[0]["field"] == "stops.0"
+    assert "Museum" in issues[0]["message"]
+    assert issues[0]["severity"] == "error"
+    with pytest.raises(PlanValidationError):
+        prepare_plan(data)
+    data["stops"][0]["required"] = False
+    issues = []
+    prepared = prepare_plan(data, issues)
+    assert issues[0]["severity"] == "warning"
+    assert prepared.omitted == [(0, "no_fitting_opening_window")]
+
+
+def test_fixed_departure_and_deadline_translation():
+    from planning import prepare_plan
+    plan = {"date": "2026-12-03", "timezone": "Europe/Zurich",
+            "start": {"location": "A", "departure_time": "10:00"},
+            "end": {"location": "B", "latest_arrival_time": "10:10"}, "stops": []}
+    prepared = prepare_plan(plan)
+    assert prepared.windows == [(0, 0), (0, 600)]
+    assert "time_window" not in plan["start"]
+
+
+def test_required_visit_longer_than_entire_day_is_rejected():
+    from planning import prepare_plan, PlanValidationError
+    plan = {"date": "2026-12-03", "timezone": "Europe/Zurich",
+            "start": {"location": "A", "departure_time": "10:00"},
+            "end": {"location": "B", "latest_arrival_time": "10:10"},
+            "stops": [{"id": "a", "name": "Museum", "location": "C",
+                       "service_minutes": 30,
+                       "opening_hours": [{"days": ["Thu"], "times": ["08:00-18:00"]}]}]}
+    with pytest.raises(PlanValidationError, match="within the planning period"):
+        prepare_plan(plan)
