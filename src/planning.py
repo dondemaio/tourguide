@@ -70,6 +70,8 @@ def endpoint_windows(data):
     if "date" not in data:
         return data
     result = deepcopy(data)
+    result["start"] = deepcopy(result["start"])
+    result["end"] = deepcopy(result["end"])
     start = result["date"] + "T" + result["start"].pop("departure_time")
     end = result["date"] + "T" + result["end"].pop("latest_arrival_time")
     result["start"]["time_window"] = [start, start]
@@ -124,7 +126,7 @@ def prepare_plan(data, issues=None):
             windows.append((earliest - start_low, latest - start_low))
             services.append(duration)
         if not indices:
-            name = stop.get("name", stop["id"])
+            name = stop.get("name") or stop.get("id", "Visit")
             if not absolute:
                 code, reason = "CLOSED", "is closed"
             elif not any(closing - opening >= max(duration, 1) for opening, closing in absolute):
