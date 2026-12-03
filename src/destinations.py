@@ -7,6 +7,7 @@ import tempfile
 
 import yaml
 
+from planning import PlanValidationError
 from opening_hours import opening_hours_to_time_windows
 from datetime import date, datetime
 import math
@@ -182,19 +183,21 @@ def resolve_plan(plan, repository: DestinationRepository):
             resolved["end"]["name"] = resolved["start"]["name"]
     stops = []
     records = {record["id"]: record for record in repository.list()}
-    for visit in resolved["stops"]:
+    for i, visit in enumerate(resolved["stops"]):
+        def invalid(message):
+            raise PlanValidationError([{"field": f"stops.{i}", "code": "INVALID_DESTINATION", "message": message, "severity": "error"}])
         if not isinstance(visit, dict) or not isinstance(visit.get("destination_id"), str):
-            raise ValueError("Visit requires a destination_id")
+            invalid("Visit requires a destination_id")
         key = visit["destination_id"]
         if key not in records:
-            raise ValueError(f"Unknown destination: {key}")
+            invalid(f"Unknown destination: {key}")
         destination = deepcopy(records[key])
         if destination.get("draft", False):
-            raise ValueError(f"Draft destination cannot be planned: {destination['name']}")
+            invalid(f"Draft destination cannot be planned: {destination['name']}")
         if not destination.get("location"):
-            raise ValueError(f"Destination {destination['name']} has no location")
+            invalid(f"Destination {destination['name']} has no location")
         if set(visit) - {"destination_id", "service_minutes", "opening_hours", "required", "priority"}:
-            raise ValueError("Unknown visit fields")
+            invalid("Unknown visit fields")
         destination.setdefault("opening_hours", [])
         destination.update({key: value for key, value in visit.items() if key != "destination_id"})
         stops.append(destination)
