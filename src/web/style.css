@@ -35,4 +35,15 @@ button:disabled { opacity: .5; cursor: default; }
 #status.error { color: #a12020; }
 [aria-invalid="true"] { outline: 2px solid #b42318; }
 #dirty-state { display: inline-block; min-width: 130px; }
-#editor input[type=time] { width: 125px; }
+#editor input[type=time] { width: 190px; min-width: 175px; }
+
+.visit-table-scroll { overflow-x: auto; margin-top: 12px; }
+.visit-table { width: 100%; border-collapse: collapse; text-align: left; }
+.visit-table th, .visit-table td { padding: 9px 12px; border-bottom: 1px solid #dce4e6; vertical-align: top; }
+.visit-table th { background: #f2f5f6; white-space: nowrap; }
+.visit-table td:last-child { white-space: nowrap; }
+.visit-table td:last-child details { display: inline-block; margin-right: 8px; vertical-align: middle; }
+.visit-table td:last-child details[open] { white-space: normal; }
+.visit-table summary { cursor: pointer; }
+#editor .remove-visit { padding: 2px 10px; font-size: 20px; line-height: 1.4; background: transparent; color: #a12626; }
+#timezone { max-width: 300px; }
