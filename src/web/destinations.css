@@ -33,3 +33,12 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 .coordinate-controls input { width: 100%; }
 #destination-map { height: 260px; width: 100%; }
 #matched-address { overflow-wrap: anywhere; }
+
+/* Reserve the preview footprint in every resolution state. */
+.coordinate-controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: end; }
+.coordinate-controls label { margin: 0; min-width: 0; }
+#coordinate-status, #matched-address { height: 3em; line-height: 1.5; margin: 6px 0; overflow: auto; overflow-wrap: anywhere; }
+.destination-map-frame { position: relative; isolation: isolate; height: 260px; background: #f3f6f6; border: 1px solid #dce4e6; border-radius: 4px; overflow: hidden; }
+#destination-map { height: 100%; }
+#map-placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 12px; color: #52656c; }
+@media(max-width: 480px) { .coordinate-controls { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } #resolve { grid-column: 1/-1; } }
