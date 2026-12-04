@@ -310,6 +310,8 @@ function drawCoordinates(message) {
     const mapNode = $("destination-map");
     if (destinationMarker) { destinationMarker.remove(); destinationMarker = null; }
     mapNode.hidden = !point || typeof L === "undefined";
+    $("map-placeholder").hidden = !mapNode.hidden;
+    $("map-placeholder").textContent = typeof L === "undefined" ? "Map unavailable" : "Resolve an address to display its location.";
     if (!point) return;
     if (typeof L === "undefined") {
         $("coordinate-status").textContent += " — Map unavailable";
@@ -444,7 +446,7 @@ function remove(record) {
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
 function initialize() {
-    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map","map-placeholder"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
     $("search").addEventListener("input",drawRecords); $("status-filter").addEventListener("change",drawRecords);
