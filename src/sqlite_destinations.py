@@ -80,7 +80,7 @@ class SqliteDestinationRepository:
             self._insert(db, record)
 
     def replace(self, destination_id, record):
-        if record["id"] != destination_id:
+        if not isinstance(record, dict) or record.get("id") != destination_id:
             raise ValueError("Destination ID cannot change")
         with self._transaction(write=True) as db:
             row = db.execute("SELECT * FROM destinations WHERE id=?", (destination_id,)).fetchone()
