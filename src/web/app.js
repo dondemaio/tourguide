@@ -88,6 +88,7 @@ function setLassoMode(enabled) {
     $("lasso-toggle").setAttribute("aria-pressed",String(enabled));
     $("lasso-toggle").textContent=enabled?"Cancel drawing":"Draw selection";
     if(enabled) {
+        if(!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
         map.closePopup();
         lassoNavigation=[map.dragging,map.touchZoom,map.doubleClickZoom,map.scrollWheelZoom,map.boxZoom,map.keyboard].filter(h=>h?.enabled());
         lassoNavigation.forEach(h=>h.disable());
@@ -98,6 +99,7 @@ function setLassoMode(enabled) {
             if(container.hasPointerCapture(id)) container.releasePointerCapture(id);
         }
         if(lassoOutline) {lassoOutline.remove();lassoOutline=null;}
+        $("lasso-status").textContent="Drawing cancelled.";
         lassoNavigation.forEach(h=>h.enable());lassoNavigation=[];
     }
 }
@@ -117,7 +119,8 @@ function initializeLasso() {
         if(!lassoStroke || e.pointerId!==lassoStroke.id) return;
         stop(e);
         const p=point(e),points=lassoStroke.points;
-        if(points.length>=1000 || p.distanceTo(points.at(-1))<4) return;
+        if(points.length>=1000) {setLassoMode(false);$("lasso-status").textContent="Outline too complex; draw a shorter outline.";return;}
+        if(p.distanceTo(points.at(-1))<4) return;
         points.push(p);
         lassoOutline.setLatLngs(points.map(p=>map.containerPointToLatLng(p)));
     },true);
