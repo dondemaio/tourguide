@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
 let editorId = null, scheduleEdited = false;
+let coordinatePreview = null, coordinateEdited = false, destinationMap = null, destinationMarker = null;
 let catalogScroll = 0, returnRecord = null;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const dayAliases = [
@@ -297,12 +298,56 @@ function newId() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     return Array.from(bytes, byte => byte.toString(16).padStart(2,"0")).join("");
 }
+function coordinatesForLocation(coordinates, location) {
+    return coordinates?.location === location ? coordinates : null;
+}
+function drawCoordinates(message) {
+    const point = coordinatesForLocation(coordinatePreview, $("location").value.trim());
+    $("latitude").value = point?.latitude ?? "";
+    $("longitude").value = point?.longitude ?? "";
+    $("coordinate-status").textContent = message || (point ? "Resolved via " + point.source : "Not resolved");
+    $("matched-address").textContent = point?.matched_address ? "Matched address: " + point.matched_address : point ? "Matched address unavailable" : "";
+    const mapNode = $("destination-map");
+    if (destinationMarker) { destinationMarker.remove(); destinationMarker = null; }
+    mapNode.hidden = !point || typeof L === "undefined";
+    if (!point) return;
+    if (typeof L === "undefined") {
+        $("coordinate-status").textContent += " — Map unavailable";
+        return;
+    }
+    if (!destinationMap) {
+        destinationMap = L.map(mapNode);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap contributors", maxZoom: 19
+        }).addTo(destinationMap);
+    }
+    const position = [point.latitude, point.longitude];
+    destinationMap.invalidateSize();
+    destinationMap.setView(position, 16);
+    destinationMarker = L.marker(position).addTo(destinationMap);
+}
+async function resolveAddress() {
+    const location = $("location").value.trim();
+    if (!location) { drawCoordinates("Enter an address first"); return; }
+    await run(async () => {
+        drawCoordinates("Resolving address…");
+        try {
+            const result = await request("/api/destinations/preview-coordinates", "POST", {location});
+            if ($("location").value.trim() !== location) return;
+            coordinatePreview = result; coordinateEdited = true; dirty = true;
+            drawCoordinates();
+        } catch (error) {
+            drawCoordinates("Resolution failed: " + error.message);
+        }
+    });
+}
 function openEditor(record = null) {
     if (busy || !canDiscard()) return;
     fill(record); $("editor-error").textContent = "";
     catalogScroll = window.scrollY; returnRecord = record?.id ?? null;
     $("advanced").open = false;
     $("catalog-view").hidden = true; $("editor-view").hidden = false;
+    drawCoordinates();
     validateName();
     window.scrollTo(0,0); $("name").focus({preventScroll:true});
 }
@@ -331,6 +376,7 @@ function fill(record = null) {
     $("provider-ids").value = record?.provider_ids ? JSON.stringify(record.provider_ids,null,2) : "";
     $("provenance").value = record?.provenance ? JSON.stringify(record.provenance,null,2) : "";
     $("draft").checked=!!record?.draft; fillHours(record?.opening_hours || []);
+    coordinatePreview = record?.coordinates ?? null; coordinateEdited = false;
     dirty = false; scheduleEdited = false;
 }
 function nameKey(value) {
@@ -389,6 +435,7 @@ function recordFromForm() {
         record.opening_hours = collectHours().rules;
     }
     if (!tags.length && original?.tags?.length === 0) record.tags = [];
+    if (coordinateEdited && coordinatesForLocation(coordinatePreview, record.location)) record.coordinates = coordinatePreview;
     return record;
 }
 function remove(record) {
@@ -397,7 +444,7 @@ function remove(record) {
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
 function initialize() {
-    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
     $("search").addEventListener("input",drawRecords); $("status-filter").addEventListener("change",drawRecords);
@@ -406,14 +453,20 @@ function initialize() {
     for(const id of ["close","cancel"]) $(id).addEventListener("click",closeEditor);
     document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
     $("name").addEventListener("input",validateName);
+    $("resolve").addEventListener("click",resolveAddress);
+    $("location").addEventListener("input",()=>{
+        if (!coordinatesForLocation(coordinatePreview, $("location").value.trim())) {
+            coordinatePreview = null; coordinateEdited = false; drawCoordinates();
+        }
+    });
     $("editor").addEventListener("input",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
     $("editor").addEventListener("change",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
     for(const [id,kind,target] of [["add-recurring","recurring","recurring"],["add-date","date","dates"]]) $(id).addEventListener("click",()=>{$(target).append(scheduleRow(kind));dirty=true;scheduleEdited=true;validateForm();});
     $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
-        await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
-        returnRecord = record.id; showCatalog(); notice("Saved "+record.name); await refresh();
+        const saved = await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
+        returnRecord = record.id; showCatalog(); notice("Saved "+record.name+(saved.location && !saved.coordinates ? " — coordinates unresolved; use Resolve to retry." : "")); await refresh();
     });});
     window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
     run(async()=>{await refresh();notice("Catalog loaded.");});
