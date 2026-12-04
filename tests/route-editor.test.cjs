@@ -138,3 +138,22 @@ test("obsolete validation responses cannot overwrite newer feedback", async () =
     assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-02",end_date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
     assert.equal(run('JSON.stringify(hoursFor([{date:"2026-12-02",end_date:"2026-12-04",times:["10:00-12:00"]}],"2026-12-03"))'),'["10:00-12:00"]');
 });
+
+test("planning map only uses valid address-bound regular destinations", () => {
+    assert.equal(run('JSON.stringify(destinationPoint({location:"A",coordinates:{location:"A",latitude:47,longitude:8}}))'),"[47,8]");
+    assert.equal(run('destinationPoint({draft:true,location:"A",coordinates:{location:"A",latitude:47,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"B",coordinates:{location:"A",latitude:47,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"A",coordinates:{location:"A",latitude:91,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"A"})'),null);
+});
+test("candidate transfer preserves existing visits and avoids duplicates", () => {
+    setup();
+    run(`busy=false; changed=()=>{}; renderEditor=()=>{};
+        catalog=[{id:"a",location:"A"},{id:"b",location:"B",default_service_minutes:25},{id:"c",location:"C",draft:true}];
+        working.stops=[{destination_id:"a",service_minutes:45,required:false,priority:2}];`);
+    assert.equal(run('transferCandidates(["a","b","b","c","missing"])'),1);
+    assert.equal(run('JSON.stringify(working.stops)'),JSON.stringify([{destination_id:"a",service_minutes:45,required:false,priority:2},{destination_id:"b",service_minutes:25}]));
+    run("busy=true");
+    assert.equal(run('transferCandidates(["b"])'),0);
+    run("busy=false");
+});
