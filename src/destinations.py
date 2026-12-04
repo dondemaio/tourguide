@@ -42,6 +42,8 @@ def validate_coordinates(value, location):
 
 
 def replacement_record(previous, record):
+    if not isinstance(record, dict):
+        raise ValueError("Destination must be a mapping")
     record = deepcopy(record)
     if "coordinates" not in record and previous.get("location") == record.get("location"):
         if "coordinates" in previous:
