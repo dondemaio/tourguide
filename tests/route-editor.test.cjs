@@ -157,3 +157,20 @@ test("candidate transfer preserves existing visits and avoids duplicates", () =>
     assert.equal(run('transferCandidates(["b"])'),0);
     run("busy=false");
 });
+
+test("direct map editing adds and removes a single visit without touching repeated visits", () => {
+    setup();
+    run(`busy=false; changed=()=>{}; renderEditor=()=>{};
+        catalog=[{id:"a",location:"A",default_service_minutes:25}];
+        catalogMarkers.set("a",{});`);
+    assert.equal(run('togglePlannedDestination("a")'),true);
+    assert.equal(run('working.stops[0].service_minutes'),25);
+    assert.equal(run('togglePlannedDestination("a")'),true);
+    assert.equal(run('working.stops.length'),0);
+    run('working.stops=[{destination_id:"a",service_minutes:10},{destination_id:"a",service_minutes:20}]');
+    assert.equal(run('togglePlannedDestination("a")'),false);
+    assert.equal(run('working.stops.length'),2);
+    run('busy=true');
+    assert.equal(run('togglePlannedDestination("a")'),false);
+    run('busy=false; catalogMarkers.clear()');
+});
