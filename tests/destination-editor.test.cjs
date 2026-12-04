@@ -17,3 +17,10 @@ test("source and exception rows are never copy targets",()=>{
         ["Tue","Wed"].map(day=>({day,control:{checked:true}})),"Tue").length`,context);
     assert.equal(actual,0);
 });
+
+test("strict day/month/year dates round trip and reject impossible dates",()=>{
+    assert.equal(vm.runInContext('parseDisplayDate("24/12/2026")',context),"2026-12-24");
+    assert.equal(vm.runInContext('displayDate("2027-01-03")',context),"03/01/2027");
+    assert.equal(vm.runInContext('parseDisplayDate("29/02/2024")',context),"2024-02-29");
+    for(const value of ["31/02/2026","29/02/2026","2026-12-24","12/24/2026"]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),"");
+});
