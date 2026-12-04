@@ -82,3 +82,5 @@ button:disabled { opacity: .5; cursor: default; }
 .catalog-pin.is-selected { background:#f4b942; border-color:#805500; }
 .catalog-pin.in-plan { background:#176b69; border-color:#fff; }
 .catalog-popup button { padding:6px 10px; margin-top:6px; }
+
+.catalog-popup button + button { margin-left: 6px; }
