@@ -91,18 +91,19 @@ class SqliteDestinationRepository:
             db.execute("DELETE FROM opening_hours WHERE destination_id=?", (destination_id,))
             self._insert(db, record, replace=True)
 
-    def store_coordinates(self, destination_id, coordinates):
+    def store_coordinates(self, destination_id, coordinates, expected=None):
         with self._transaction(write=True) as db:
             row = db.execute("SELECT * FROM destinations WHERE id=?", (destination_id,)).fetchone()
             if row is None or row["location"] != coordinates["location"]:
-                return
+                return False
             metadata = json.loads(row["metadata"])
-            if "coordinates" in metadata:
-                return
+            if metadata.get("coordinates") != expected:
+                return False
             validate_coordinates(coordinates, row["location"])
             metadata["coordinates"] = coordinates
             db.execute("UPDATE destinations SET metadata=? WHERE id=?",
                        (json.dumps(metadata, allow_nan=False), destination_id))
+            return True
 
     def delete(self, destination_id):
         with self._transaction(write=True) as db:
