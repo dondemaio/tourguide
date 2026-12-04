@@ -129,6 +129,7 @@ class Application:
                 except (RequestException, RuntimeError, ValueError, TypeError, KeyError) as exc:
                     report["failed"] += 1
                     report["failures"].append({"destination_id": record["id"],
+                                               "name": record["name"], "location": location,
                                                "reason": "Coordinate resolution failed (" + type(exc).__name__ + ")"})
             return report
         finally:
