@@ -5,7 +5,7 @@ from threading import RLock, Lock
 import yaml
 
 from destination_exchange import review_import, commit_import, export_destinations
-from destinations import YamlDestinationRepository
+from destinations import YamlDestinationRepository, validate_coordinates
 from saved_plans import SavedPlans
 from sqlite_destinations import SqliteDestinationRepository
 from route_service import calculate_route, render_route
@@ -135,13 +135,56 @@ class Application:
         finally:
             self.coordinate_maintenance_lock.release()
 
+    def preview_coordinates(self, location):
+        location = location.strip()
+        if not location:
+            raise ValueError("Location is required")
+        point = parse_coordinates(location)
+        matched = None
+        source = "location"
+        if point is None:
+            geocoder = create_geocoder(self.config.get("geocoder", {}))
+            if geocoder is None:
+                raise ValueError("No geocoder configured")
+            source = self.config["geocoder"]["backend"]
+            try:
+                value, matched = geocoder.resolve(location)
+                point = parse_coordinates(value)
+            except (RequestException, RuntimeError, ValueError, TypeError, KeyError, IndexError) as exc:
+                raise ValueError("Location could not be resolved") from exc
+        if point is None:
+            raise ValueError("Location could not be resolved")
+        lon, lat = point
+        result = {"longitude": lon, "latitude": lat, "location": location, "source": source}
+        if isinstance(matched, str) and matched.strip():
+            result["matched_address"] = matched
+        validate_coordinates(result, location)
+        return result
+
+    def _resolve_after_save(self, record):
+        if record.get("location") and not record.get("coordinates"):
+            try:
+                coordinates = self.preview_coordinates(record["location"])
+            except (ValueError, RequestException, RuntimeError):
+                return
+            with self.lock:
+                self.repository.store_coordinates(record["id"], coordinates)
+
     def add_destination(self, record):
         with self.lock:
             self.repository.add(record)
+            saved = self.repository.get(record["id"])
+        self._resolve_after_save(saved)
+        return self.repository.get(record["id"])
 
     def replace_destination(self, key, record):
         with self.lock:
+            previous = self.repository.get(key)
             self.repository.replace(key, record)
+            saved = self.repository.get(key)
+        if previous.get("location") != saved.get("location"):
+            self._resolve_after_save(saved)
+        return self.repository.get(key)
 
     def delete_destination(self, key):
         with self.lock:
