@@ -1,9 +1,11 @@
-const {test} = require("node:test");
+const {test,beforeEach} = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 
 const source = fs.readFileSync("src/web/app.js", "utf8");
+let context;
+beforeEach(()=>{
 const elements = new Map();
 const document = {
     getElementById(id) {
@@ -13,11 +15,11 @@ const document = {
     querySelectorAll() { return []; },
     querySelector() { return null; }
 };
-const context = vm.createContext({document, Intl, Date, console});
+context = vm.createContext({document, Intl, Date, console, clearTimeout(){}, setTimeout(){return 1;}});
 // Evaluate the real editor functions without attaching browser event handlers or starting network requests.
 vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
+});
 function run(code) { return vm.runInContext(code, context); }
-run("globalThis.realScheduleValidation=scheduleValidation");
 function setup() {
     run(`working = {date:"2026-12-03",timezone:"Europe/Zurich", start:{location:"A",departure_time:"08:00"}, end:{location:"B",latest_arrival_time:"19:00"}, stops:[]};
     $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
@@ -107,8 +109,6 @@ test("endpoint timestamps use unambiguous 24-hour times", () => {
 test("obsolete validation responses cannot overwrite newer feedback", async () => {
     setup();
     const original=run("scheduleValidation");
-    // Restore the real function after the rescheduling test stub.
-    run("scheduleValidation=globalThis.realScheduleValidation");
     run(`globalThis.pendingTimers=[]; globalThis.pendingRequests=[]; globalThis.feedback=[];
         clearTimeout=()=>{};
         globalThis.setTimeout=fn=>{pendingTimers.push(fn);return pendingTimers.length;};
@@ -230,4 +230,40 @@ test("open catalog popup synchronizes on external selection and plan changes", (
 test("catalog clusters count mixed destination states", () => {
     assert.equal(run('JSON.stringify(catalogClusterCounts([{candidateState:"selected"},{candidateState:"planned"},{candidateState:"available"},{candidateState:"selected"},{}]))'),
         '{"available":2,"selected":2,"planned":1}');
+});
+
+test("cluster refresh targets changed markers even when catalog is hidden",()=>{
+    setup();
+    run(`globalThis.L={divIcon:options=>options};
+        globalThis.refreshes=[];
+        catalogLayer={refreshClusters:items=>refreshes.push(items.map(m=>m.id))};
+        globalThis.makeMarker=id=>({id,candidateState:"available",setIcon(){},isPopupOpen(){return false;}});
+        catalogMarkers.set("a",makeMarker("a"));catalogMarkers.set("b",makeMarker("b"));
+        candidateSelection.add("a");candidateSelection.add("b");updateCandidates();`);
+    assert.equal(run("JSON.stringify(refreshes)"),'[["a","b"]]');
+    run("updateCandidates()");
+    assert.equal(run("refreshes.length"),1);
+    run("candidateSelection.clear();updateCandidates()");
+    assert.equal(run("JSON.stringify(refreshes[1])"),'["a","b"]');
+    run('candidateSelection.add("a");updateCandidates();working.stops=[{destination_id:"a"}];updateCandidates()');
+    assert.equal(run('candidateSelection.has("a")'),false);
+    assert.equal(run('catalogMarkers.get("a").candidateState'),"planned");
+    assert.equal(run("JSON.stringify(refreshes[3])"),'["a"]');
+    run('working.stops=[{destination_id:"b"}];updateCandidates()');
+    assert.equal(run("JSON.stringify(refreshes[4])"),'["a","b"]');
+});
+test("saving preserves candidates but switching plans clears them",()=>{
+    setup();
+    run(`$("timezone").options=[{value:working.timezone}];
+        renderEditor=()=>{};status=()=>{};scheduleValidation=()=>{};
+        saved=[{id:"a",name:"Example",plan:working},{id:"b",name:"Other",plan:working}];
+        candidateSelection.add("x");choose("a",true);`);
+    assert.equal(run('candidateSelection.has("x")'),true);
+    run('choose("b")');
+    assert.equal(run("candidateSelection.size"),0);
+});
+test("popup distinguishes missing date from closed destination",()=>{
+    setup();
+    run('globalThis.controls={hours:{},candidate:{},action:{},warning:{}}; $("plan-date").value="";syncCatalogPopup({id:"a"},controls)');
+    assert.equal(run("controls.hours.textContent"),"Opening hours: Select a planning date");
 });
