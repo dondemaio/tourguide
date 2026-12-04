@@ -4,9 +4,9 @@ This living document describes delivery order and product milestones. See [ARCHI
 
 ## Delivery priorities
 
-Move through the foundational work quickly, without overengineering. The Web UI is the primary product interface; the REST API supports automation. Keep the existing CLI only as a transitional entry point, without new CLI-specific features.
+Move through the foundational work quickly, without overengineering. The Web UI is the primary product interface; the REST API supports automation. The transitional CLI has been retired; the Web UI and REST API are the supported interfaces.
 
-Reliable solver behavior, reusable destinations, structured results and callable application logic are the essential prerequisites for the initial route-planning UI. Import/export must be available by the usable Web milestone, but need not block the first route-map UI. If caching, optional visits or date-range optimization delay it materially, defer those features. Destination discovery is the next major product priority after the usable Web application.
+Reliable solver behavior, reusable destinations, structured results and callable application logic are the essential prerequisites for the initial route-planning UI. Import/export must be available by the usable Web milestone, but need not block the first route-map UI. If caching, optional visits or date-range optimization delay it materially, defer those features. Map-based planning is the next feature priority, followed by completing Web import/export and then destination discovery.
 
 ## Near-term PR sequence
 
@@ -25,20 +25,26 @@ Reliable solver behavior, reusable destinations, structured results and callable
 | Deferred #10 | Date-range optimization (best single day), including UI; retained for later delivery after the usable Web application |
 | #11 | Complete initial application service layer and REST API for planning and destination management; extract shared logic throughout earlier PRs; use the directory mount established during QA |
 | #12 | Initial Web UI: calculate a route from existing inputs, display itinerary and interactive map with named markers |
-| #13 | Destination management UI, file upload, pasted YAML/CSV, candidate inbox and import review, overview and lossless export |
-| #14 | Interactive route definition, saved plans and calculation; complete existing workflows and retire transitional CLI when covered |
-| #15 | Destination discovery interface and first backend |
-| #16 | Geographic discovery UI, candidate review and shared import workflow |
-| #17 | Website-based enrichment and verification, including incomplete imported records |
-| #18 | Field-level change review UI |
-| #19+ | Advanced planning, additional providers and collaborative features; order to be decided |
+| #13 | Destination management UI (merged) |
+| #14 | SQLite persistence and migrations (merged) |
+| #15 | Interactive route definition, saved plans and CLI retirement (merged) |
+| #16 | Destination management improvements, date-range exceptions and flexible date entry (merged) |
+| #17 | Roadmap updates |
+| #18 | Persistent address-bound destination coordinates, on-demand resolution and synchronous maintenance API (merged) |
+| #19 (proposed) | Destination coordinate management and graphical address verification |
+| #20 (proposed) | Saved destination markers on planning map and individual selection |
+| #21 (proposed) | Freehand polygon selection and candidate management |
+| #22 (proposed) | Geographic buffer and nearby destination suggestions |
+| #23 (proposed) | Destination import/export Web UI, candidate inbox and import review |
+| #24+ | Destination discovery interface and first backend, geographic discovery UI and shared import workflow |
+| Later | Website enrichment, field-level change review, advanced planning, additional providers and collaboration |
 
 ## Product milestones
 
 | Milestone | Completion criteria |
 |---|---|
 | v0.1 — Application foundation | Validated inputs, reusable destinations, tested solver constraints and structured results; import/export services targeted here but may finish before v0.2. |
-| v0.2 — Usable Web application | Manage, import and export destinations; define trips; calculate and inspect routes on a map and in an itinerary. Docker deployment and REST API available. Retire the CLI once its workflows are covered. |
+| v0.2 — Usable Web application | Manage, import and export destinations; define trips; calculate and inspect routes on a map and in an itinerary. Docker deployment and REST API available. CLI retired. |
 | v0.3 — Destination discovery | Search by term and geographic area, review available candidate metadata and coverage limitations, deduplicate and import selected records. |
 | v0.4 — Enrichment and verification | Retrieve missing information and detect changes from destination websites; review source-backed proposals before applying them. |
 | v0.5 — Advanced planning | Implement deferred date-range optimization (best single day within a user-specified range), including comparison of all omission penalties; distribute visits across independent day trips, then support continuous multi-day trips with overnight stays. |
@@ -47,7 +53,38 @@ The first Web deployment may be single-user in a trusted environment. Shared acc
 
 If any near-term feature is deferred to accelerate the Web UI, keep it explicitly on the roadmap and reschedule it rather than silently dropping it. Shared deployment safeguards must be implemented before collaborative access, regardless of PR numbering.
 
-Date-range optimization is explicitly retained, but postponed because group tours usually have limited date flexibility. Resume after the usable Web application, with exact order relative to discovery to be agreed. Keep #11–18 in their existing order; PR numbers are scope labels and may differ from actual GitHub numbers.
+Date-range optimization is explicitly retained, but postponed because group tours usually have limited date flexibility. Resume after the usable Web application, with exact order relative to discovery to be agreed. Future PR numbers remain provisional.
+
+## Destination coordinate management
+
+PR #18 established optional persistent coordinates coupled to the exact saved location, invalidation on address changes, on-demand resolution and reuse during planning, and synchronous maintenance modes missing, refresh and all. No startup geocoding. Maintenance reports identify failed destinations by ID, name and location. Provider-specific persistence policies are deferred until a commercial provider is considered; review its terms before integration.
+
+Next increment:
+- Show copyable read-only coordinates and resolution status/source in the destination editor.
+- Resolve the currently entered unsaved address explicitly, without modifying the catalog.
+- Automatically resolve new or changed addresses on save through the application service; retain unchanged coordinates and reuse a successful explicit resolution rather than making a duplicate request.
+- Display the provider's matched address and a small interactive map centered on the resolved point. A match is not proof of correctness; clear stale previews when the address changes.
+- Allow saving unresolved destinations after provider failure, with visible feedback and retry support. Cancel discards unsaved changes.
+- Test save and preview lifecycles, stale results, failures and map behavior in a real browser.
+
+Manual coordinate correction (including draggable markers) is a later enhancement; preserve manual corrections unless explicitly replaced.
+
+## Map-based destination selection and graphical planning
+
+Select candidates from the saved destination catalog, independently of external destination discovery. The map becomes an active planning surface, not just a route-result visualization.
+
+Initial delivery:
+- Reuse persisted destination coordinates and existing map integration. Report unresolved locations and exclude drafts from route candidates. Do not automatically bulk-geocode on map load.
+- Display saved destinations on the planning map before route calculation.
+- Provide an explicit freehand selection mode: press, drag an outline and release to close the polygon automatically. Preserve ordinary map navigation outside selection mode. Handle invalid or self-intersecting outlines explicitly.
+- Identify destinations inside or on the polygon boundary. Offer a configurable geographic buffer outside the polygon, with nearby candidates distinguished from primary candidates. Geographic proximity is not a driving-time estimate.
+- Provide a candidate list and synchronized map markers, individual and bulk selection, tag filtering, date-specific opening hours and default visit durations. Nearby suggestions are not automatically added.
+- Transfer explicitly selected candidates into the route editor, preserving existing visits and avoiding accidental duplicates. Support the existing mandatory/optional and priority controls; geographic selection does not change solver constraints.
+- Review map/editor/candidate-panel layout together with this feature. Test geometry, candidate classification, selection and route transfer, and verify drawing and navigation in a real browser.
+
+Deliver in focused increments if needed: saved destination markers and individual selection; freehand selection and candidate transfer; geographic buffer and nearby suggestions. No routing-provider matrix calls are needed for geographic selection itself. Keep geometry and UI logic independently testable.
+
+Later extensions: multiple areas, additive/subtractive selection, editable polygons, saved regions, open-line corridor selection, and routing-aware detour suggestions. These are not initial delivery requirements.
 
 ## Future scheduling preferences
 
