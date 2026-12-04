@@ -129,6 +129,24 @@ function selectedCopyRows(rows,targets,sourceDay) {
     const selectedDays=new Set(targets.filter(({control})=>control.checked).map(({day})=>day));
     return [...rows].filter(row=>row.dataset.kind==="weekly" && row.dataset.day!==sourceDay && selectedDays.has(row.dataset.day));
 }
+function displayDate(value) {
+    return value ? value.split("-").reverse().join("/") : "";
+}
+function parseDisplayDate(value) {
+    const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+    if(!match || match[3]==="0000") return "";
+    const iso=match[3]+"-"+match[2]+"-"+match[1];
+    const date=new Date(iso+"T00:00:00Z");
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===iso ? iso : "";
+}
+function dateField(value, end=false) {
+    const control=input("text",displayDate(value));
+    control.placeholder="dd/mm/yyyy";
+    control.title="Date (dd/mm/yyyy)";
+    control.maxLength=10;
+    control.className="exception-date"+(end?" exception-end-date":"");
+    return control;
+}
 function scheduleRow(kind, rule={}) {
     const row=el("div");row.className="schedule-row";row.dataset.kind=kind;
     const heading=el("div");heading.className="schedule-heading";
@@ -136,7 +154,7 @@ function scheduleRow(kind, rule={}) {
     else if(kind==="recurring"){
         const day=select(days,rule.day || days[0]),week=select([1,2,3,4,5],rule.week_of_month || 1);
         day.className="exception-day";week.className="exception-week";heading.append(field("Weekday",day),field("Week of month",week));
-    } else {const date=input("date",rule.date);date.className="exception-date";const end=input("date",rule.end_date);end.className="exception-date exception-end-date";heading.append(field("From",date),field("To (optional)",end));}
+    } else {const date=dateField(rule.date);const end=dateField(rule.end_date,true);heading.append(field("From",date),field("To (optional)",end));}
     const slots=el("div");slots.className="slots";
     const actions=el("div");actions.className="schedule-actions";
     actions.append(button("+",()=>{const control=slot(row);dirty=true;scheduleEdited=true;validateForm();control.focus();}));
@@ -194,9 +212,9 @@ function collectHours() {
         let rule;
         if(row.dataset.kind==="weekly")rule={days:[row.dataset.day],times};
         else if(row.dataset.kind==="recurring")rule={days:[row.querySelector(".exception-day").value],week_of_month:Number(row.querySelector(".exception-week").value),times};
-        else {rule={date:row.querySelector(".exception-date").value,times};const end=row.querySelector(".exception-end-date").value;
+        else {rule={date:parseDisplayDate(row.querySelector(".exception-date").value),times};const rawEnd=row.querySelector(".exception-end-date").value.trim();const end=parseDisplayDate(rawEnd);
             if(end)rule.end_date=end;
-            if(!rule.date){error=true;message.append(el("span","Date required."));}
+            if(!rule.date || (rawEnd && !end)){error=true;message.append(el("span","Enter valid dates in dd/mm/yyyy format."));}
             else if(end && end<rule.date){error=true;message.append(el("span","End date precedes start date."));}
             else {
                 const last=end||rule.date;
@@ -278,7 +296,7 @@ function preview(record, index) {
     details.append(el("p","Status: "+(record.draft?"Draft":"Regular")),el("p","Notes: "+(destinationNotes(record) || "None")),el("strong","Opening hours"));
     if (!record.opening_hours?.length) details.append(el("p","Not specified"));
     for (const rule of record.opening_hours || []) {
-        details.append(el("p",(rule.date ? rule.date+(rule.end_date ? " – "+rule.end_date : "") : (rule.days || []).join(", ")) +
+        details.append(el("p",(rule.date ? displayDate(rule.date)+(rule.end_date ? " – "+displayDate(rule.end_date) : "") : (rule.days || []).join(", ")) +
             (rule.week_of_month ? " (week " + rule.week_of_month + ")" : "") + ": " +
             ((rule.times || []).join(", ") || "Closed")));
     }
