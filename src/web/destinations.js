@@ -145,7 +145,32 @@ function dateField(value, end=false) {
     control.title="Date (dd/mm/yyyy)";
     control.maxLength=10;
     control.className="exception-date"+(end?" exception-end-date":"");
-    return control;
+    const wrapper=el("span");
+    wrapper.className="formatted-date";
+    const picker=input("date",value);
+    picker.className="native-date-picker";
+    picker.setAttribute("aria-label",end?"Choose end date":"Choose start date");
+    control.setAttribute("aria-label",end?"End date (dd/mm/yyyy)":"Start date (dd/mm/yyyy)");
+    const calendar=el("span","▦");
+    calendar.className="date-calendar";
+    calendar.setAttribute("aria-hidden","true");
+    const trigger=el("span");
+    trigger.className="date-picker-trigger";
+    trigger.append(calendar,picker);
+    control.addEventListener("input",()=>{picker.value=parseDisplayDate(control.value);});
+    const sync=()=>{
+        control.value=displayDate(picker.value);
+        control.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    picker.addEventListener("input",sync);
+    picker.addEventListener("change",sync);
+    picker.addEventListener("click",()=>{
+        if(typeof picker.showPicker==="function") {
+            try { picker.showPicker(); } catch {}
+        }
+    });
+    wrapper.append(control,trigger);
+    return wrapper;
 }
 function scheduleRow(kind, rule={}) {
     const row=el("div");row.className="schedule-row";row.dataset.kind=kind;
