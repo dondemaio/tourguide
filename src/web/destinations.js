@@ -133,9 +133,9 @@ function displayDate(value) {
     return value ? value.split("-").reverse().join("/") : "";
 }
 function parseDisplayDate(value) {
-    const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+    const match=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
     if(!match || match[3]==="0000") return "";
-    const iso=match[3]+"-"+match[2]+"-"+match[1];
+    const iso=match[3]+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
     const date=new Date(iso+"T00:00:00Z");
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===iso ? iso : "";
 }
@@ -158,6 +158,9 @@ function dateField(value, end=false) {
     trigger.className="date-picker-trigger";
     trigger.append(calendar,picker);
     control.addEventListener("input",()=>{picker.value=parseDisplayDate(control.value);});
+    const normalize=()=>{const iso=parseDisplayDate(control.value);if(iso)control.value=displayDate(iso);};
+    control.addEventListener("blur",normalize);
+    control.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();normalize();}});
     const sync=()=>{
         control.value=displayDate(picker.value);
         control.dispatchEvent(new Event("input",{bubbles:true}));
