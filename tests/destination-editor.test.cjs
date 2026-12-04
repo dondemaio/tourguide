@@ -44,3 +44,8 @@ test("website links allow only absolute HTTP and HTTPS URLs",()=>{
     for(const value of ["https://example.com","http://example.com"]) assert.equal(vm.runInContext("websiteUrl("+JSON.stringify(value)+")",context),value+"/");
     for(const value of ["","javascript:alert(1)","data:text/html,test","file:///tmp/test","example.com"]) assert.equal(vm.runInContext("websiteUrl("+JSON.stringify(value)+")",context),null);
 });
+
+test("compact and separated date shortcuts",()=>{
+    for(const [value,expected] of [["241226","2026-12-24"],["24122026","2026-12-24"],["1 2 27","2027-02-01"],["1.2.27","2027-02-01"],["1-2-27","2027-02-01"],["010227","2027-02-01"],[" 1 / 2 / 2027 ","2027-02-01"],["290224","2024-02-29"]]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),expected);
+    for(const value of ["11226","1122026","310226","290227","1//2/27","1 2 7","2026-12-24"]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),"");
+});
