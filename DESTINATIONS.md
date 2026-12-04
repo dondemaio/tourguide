@@ -11,3 +11,22 @@ Review returns per-record statuses. Commit adds selected new records only and re
 Docker mounts the entire data directory for persistent SQLite storage.
 
 The repository is intended for trusted local use. Do not expose import or concurrent writes to untrusted users until API-level resource limits, schema validation and transactional safeguards are implemented.
+
+
+## Persistent coordinates
+
+A destination may contain an optional address-bound coordinate object:
+
+```yaml
+coordinates:
+  latitude: 47.3
+  longitude: 8.5
+  location: Example address
+  source: nominatim
+```
+
+The nested location must exactly match the destination location. Both coordinates must be finite numbers in geographic bounds. Manual coordinates can use source `manual`. On replacement, omitted coordinates are retained only if the location is unchanged; explicit null clears them. An unchanged coordinate object carried over with a changed address is discarded; other mismatched objects are rejected.
+
+Coordinates are stored in existing SQLite metadata and included in lossless YAML exchange; no schema migration or startup geocoding is required. Route calculation reuses stored coordinates, parses coordinate locations directly and resolves missing locations through the configured geocoder/cache. Successful resolution stores coordinates for catalog visits, without overwriting an existing correction or a concurrently changed address. Explicit resolution is available via POST /api/destinations/{key}/resolve-coordinates. Saving a destination does not require network access. The coordinate management UI and map markers follow separately.
+
+Before introducing a commercial geocoder, review its storage, caching, attribution and display terms. Implement provider-specific persistence restrictions only when needed; the current implementation assumes the configured geocoder permits durable storage. Public Nominatim usage must comply with its usage policy, including attribution and limits on bulk requests.
