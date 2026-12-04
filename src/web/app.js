@@ -4,6 +4,7 @@ let map, layer, markers, selected;
 let catalogLayer, unresolvedCatalogCount=0;
 const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
+let lassoMode=false, lassoStroke=null, lassoOutline=null, lassoNavigation=[];
 
 function scheduleLabels() {
     cancelAnimationFrame(collisionFrame);
@@ -75,6 +76,138 @@ function initializeMap() {
     catalogLayer.addTo(map);
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
+    initializeLasso();
+}
+function setLassoMode(enabled) {
+    if (!map) return;
+    if (enabled===lassoMode) return;
+    if (enabled && (busy || !working)) return;
+    lassoMode=enabled;
+    const container=map.getContainer();
+    container.classList.toggle("lasso-active",enabled);
+    $("lasso-toggle").setAttribute("aria-pressed",String(enabled));
+    $("lasso-toggle").textContent=enabled?"Cancel drawing":"Draw selection";
+    if(enabled) {
+        if(!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
+        map.closePopup();
+        lassoNavigation=[map.dragging,map.touchZoom,map.doubleClickZoom,map.scrollWheelZoom,map.boxZoom,map.keyboard].filter(h=>h?.enabled());
+        lassoNavigation.forEach(h=>h.disable());
+        $("lasso-status").textContent="Press and drag to outline an area; release to select.";
+    } else {
+        if(lassoStroke) {
+            const id=lassoStroke.id;lassoStroke=null;
+            if(container.hasPointerCapture(id)) container.releasePointerCapture(id);
+        }
+        if(lassoOutline) {lassoOutline.remove();lassoOutline=null;}
+        $("lasso-status").textContent="Drawing cancelled.";
+        lassoNavigation.forEach(h=>h.enable());lassoNavigation=[];
+    }
+}
+function initializeLasso() {
+    const container=map.getContainer();
+    const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
+    const point=e=>{const p=map.mouseEventToContainerPoint(e);const size=map.getSize();return L.point(Math.max(0,Math.min(size.x,p.x)),Math.max(0,Math.min(size.y,p.y)));};
+    container.addEventListener("pointerdown",e=>{
+        if(!lassoMode || e.target.closest(".leaflet-control")) return;
+        stop(e);
+        if(lassoStroke || !e.isPrimary || e.button!==0) return;
+        lassoStroke={id:e.pointerId,points:[point(e)]};
+        container.setPointerCapture(e.pointerId);
+        lassoOutline=L.polyline([], {color:"#805500",weight:3,dashArray:"5 4",interactive:false}).addTo(map);
+    },true);
+    container.addEventListener("pointermove",e=>{
+        if(!lassoStroke || e.pointerId!==lassoStroke.id) return;
+        stop(e);
+        const p=point(e),points=lassoStroke.points;
+        if(points.length>=1000) {setLassoMode(false);$("lasso-status").textContent="Outline too complex; draw a shorter outline.";return;}
+        if(p.distanceTo(points.at(-1))<4) return;
+        points.push(p);
+        lassoOutline.setLatLngs(points.map(p=>map.containerPointToLatLng(p)));
+    },true);
+    container.addEventListener("pointerup",e=>{
+        if(!lassoStroke || e.pointerId!==lassoStroke.id) return;
+        stop(e);
+        const points=lassoStroke.points;
+        points.push(point(e));
+        const polygon=LassoGeometry.validate(points);
+        let count=0;
+        if(polygon && !busy && working) {
+            const planned=plannedDestinationIds();
+            for(const record of catalog) {
+                const location=destinationPoint(record);
+                if(!location || planned.has(record.id) || !matchesMapFilters(record,planned)) continue;
+                const projected=map.latLngToContainerPoint(location);
+                if(LassoGeometry.contains(polygon,projected)) {candidateSelection.add(record.id);count++;}
+            }
+            updateCandidates();
+        }
+        setLassoMode(false);
+        $("lasso-status").textContent=polygon?count+" eligible destinations inside outline. Selection updated.":"Invalid outline: draw a larger, non-crossing polygon.";
+        // Suppress the synthetic click following pointer release.
+        container.addEventListener("click",stop,{capture:true,once:true});
+        setTimeout(()=>container.removeEventListener("click",stop,true),0);
+    },true);
+    const cancel=e=>{if(lassoStroke && e.pointerId===lassoStroke.id){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}};
+    container.addEventListener("pointercancel",cancel,true);
+    container.addEventListener("lostpointercapture",cancel,true);
+    document.addEventListener("keydown",e=>{if(lassoMode && e.key==="Escape"){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}});
+}
+function matchesMapFilters(record,planned) {
+    const query=$("map-search").value.trim().toLowerCase();
+    const tag=$("candidate-tag").value;
+    const day=$("plan-date").value;
+    return (!query || (record.name+" "+record.location).toLowerCase().includes(query)) &&
+        (!tag || (record.tags||[]).includes(tag)) &&
+        (!$("map-open").checked || !day || hoursFor(record.opening_hours||[],day).length>0) &&
+        (!$("map-hide-planned").checked || !planned.has(record.id));
+}
+function updateMapFilters(planned=plannedDestinationIds()) {
+    if(!catalogLayer) return;
+    for(const record of catalog) {
+        const marker=catalogMarkers.get(record.id);
+        if(!marker) continue;
+        const visible=matchesMapFilters(record,planned);
+        if(visible && !catalogLayer.hasLayer(marker)) catalogLayer.addLayer(marker);
+        else if(!visible && catalogLayer.hasLayer(marker)) catalogLayer.removeLayer(marker);
+    }
+}
+function candidateRows() {
+    return catalog.filter(record=>candidateSelection.has(record.id));
+}
+function renderCandidates() {
+    const body=$("candidate-list");
+    body.replaceChildren();
+    const rows=candidateRows();
+    for(const record of rows) {
+        const row=element("tr","");
+        const name=element("button",record.name);name.type="button";name.className="candidate-name";
+        name.onclick=()=>{
+            if(lassoMode)return;
+            const marker=catalogMarkers.get(record.id);
+            if(!marker)return;
+            if(!catalogLayer.hasLayer(marker)){
+                $("map-search").value="";$("candidate-tag").value="";$("map-open").checked=false;$("map-hide-planned").checked=false;
+                updateCandidates();
+            }
+            if(!map.hasLayer(catalogLayer)){$("show-catalog").checked=true;catalogLayer.addTo(map);}
+            if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>marker.openPopup());
+            else {map.setView(marker.getLatLng(),Math.max(map.getZoom(),14));marker.openPopup();}
+        };
+        const label=element("td","");label.append(name,element("div",record.location));
+        if(record.tags?.length) label.append(element("div",record.tags.join(", ")));
+        const day=$("plan-date").value;
+        const actions=element("td","");
+        const add=element("button","Add");add.type="button";add.disabled=busy||!working;add.onclick=()=>togglePlannedDestination(record.id);
+        const remove=element("button","Deselect");remove.type="button";remove.disabled=busy||!working;remove.onclick=()=>toggleCandidate(record.id);
+        add.className="candidate-add";remove.className="candidate-deselect";
+        add.setAttribute("aria-label","Add "+record.name+" to route");
+        remove.setAttribute("aria-label","Deselect "+record.name);
+        const buttons=element("div","");buttons.className="candidate-actions";buttons.append(add,remove);
+        actions.append(buttons);
+        row.append(label,element("td",day?(hoursFor(record.opening_hours||[],day).join(", ")||"Closed"):"Select date"),element("td",String(record.default_service_minutes??15)),actions);
+        body.append(row);
+    }
+    $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
 function destinationPoint(record) {
     const c = record.coordinates;
@@ -154,6 +287,9 @@ function updateCandidates() {
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
     $("clear-selection").disabled = busy || !candidateSelection.size;
     $("fit-catalog").disabled = !catalogMarkers.size;
+    $("lasso-toggle").disabled=busy||!working||!catalogMarkers.size;
+    if(busy && lassoMode) setLassoMode(false);
+    if(map) {updateMapFilters(planned);renderCandidates();}
 }
 function toggleCandidate(id) {
     if (busy || !working || plannedDestinationIds().has(id) || !catalogMarkers.has(id)) return;
@@ -204,10 +340,13 @@ function drawCatalogMarkers() {
         });
         catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
     }
+    const tags=[...new Set(catalog.flatMap(record=>record.tags||[]))].sort();
+    $("candidate-tag").replaceChildren(new Option("All tags",""),...tags.map(tag=>new Option(tag,tag)));
     updateCandidates();
 }
 function fitCatalog() {
     if (!map || !catalogLayer) return;
+    setLassoMode(false);
     if (!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
     const bounds=catalogLayer.getBounds();
     if(bounds.isValid()) map.fitBounds(bounds,{padding:[30,30],maxZoom:15});
@@ -389,7 +528,7 @@ function choose(key, preserveCandidates=false) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
-    if (!preserveCandidates) candidateSelection.clear();
+    if (!preserveCandidates) {candidateSelection.clear();setLassoMode(false);}
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
@@ -669,7 +808,10 @@ $("timezone").oninput = () => {if (!working || busy) return; working.timezone=$(
 $("plan-date").onchange = changeDate;
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
+$("lasso-toggle").onclick=()=>setLassoMode(!lassoMode);
+for(const id of ["map-search","candidate-tag","map-open","map-hide-planned"]) $(id).oninput=()=>{setLassoMode(false);updateCandidates();};
 $("show-catalog").onchange=()=>{
+    setLassoMode(false);
     if(!map || !catalogLayer) return;
     if($("show-catalog").checked) catalogLayer.addTo(map);
     else map.removeLayer(catalogLayer);

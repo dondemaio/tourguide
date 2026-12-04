@@ -267,3 +267,22 @@ test("popup distinguishes missing date from closed destination",()=>{
     run('globalThis.controls={hours:{},candidate:{},action:{},warning:{}}; $("plan-date").value="";syncCatalogPopup({id:"a"},controls)');
     assert.equal(run("controls.hours.textContent"),"Opening hours: Select a planning date");
 });
+
+test("map filters combine name, tag, hours and route membership",()=>{
+    setup();
+    run(`globalThis.record={id:"a",name:"Museum",location:"Zurich",tags:["culture"],opening_hours:[{date:"2026-12-03",times:["10:00-12:00"]}]};
+        $("map-search").value="zurich";$("candidate-tag").value="culture";$("map-open").checked=true;$("map-hide-planned").checked=true;`);
+    assert.equal(run("matchesMapFilters(record,new Set())"),true);
+    assert.equal(run('matchesMapFilters(record,new Set(["a"]))'),false);
+    run('$("plan-date").value="2026-12-04"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+    run('$("map-open").checked=false;$("candidate-tag").value="other"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+    run('$("candidate-tag").value="";$("map-search").value="other"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+});
+test("selected list retains candidates hidden by map filters",()=>{
+    setup();
+    run('catalog=[{id:"a",name:"Museum"},{id:"b",name:"Other"}];candidateSelection.add("a");$("map-search").value="Other"');
+    assert.equal(run("JSON.stringify(candidateRows().map(r=>r.id))"),'["a"]');
+});
