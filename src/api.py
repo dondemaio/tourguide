@@ -29,6 +29,10 @@ class SavedPlanRequest(StrictModel):
     plan: Plan
 
 
+class CoordinatePreviewRequest(StrictModel):
+    location: str = Field(min_length=1, max_length=4096)
+
+
 class CoordinateMaintenanceRequest(StrictModel):
     mode: Literal['missing', 'refresh', 'all'] = 'missing'
 
@@ -151,6 +155,10 @@ def create_app(application=None):
         except ValueError as exc:
             raise HTTPException(404, "Destination not found") from exc
 
+    @app.post("/api/destinations/preview-coordinates")
+    def preview_coordinates(body: CoordinatePreviewRequest, request: Request):
+        return service(request).preview_coordinates(body.location)
+
     @app.post("/api/destinations/resolve-coordinates")
     def resolve_catalog_coordinates(request: Request, body: CoordinateMaintenanceRequest = CoordinateMaintenanceRequest()):
         report = service(request).resolve_catalog_coordinates(body.mode)
@@ -164,13 +172,11 @@ def create_app(application=None):
 
     @app.post("/api/destinations", status_code=201)
     def add(record: dict, request: Request):
-        service(request).add_destination(record)
-        return record
+        return service(request).add_destination(record)
 
     @app.put("/api/destinations/{key}")
     def replace(key: str, record: dict, request: Request):
-        service(request).replace_destination(key, record)
-        return record
+        return service(request).replace_destination(key, record)
 
     @app.delete("/api/destinations/{key}", status_code=204)
     def delete(key: str, request: Request):

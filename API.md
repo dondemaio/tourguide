@@ -79,3 +79,7 @@ POST /api/destinations/resolve-coordinates accepts an optional JSON body with mo
 curl --fail-with-body -sS -X POST 'http://localhost:8000/api/destinations/resolve-coordinates' \
   -H 'Content-Type: application/json' -d '{"mode":"missing"}' | jq .
 ```
+
+## Address verification
+
+POST /api/destinations/preview-coordinates with {"location":"address"} returns address-bound coordinates and optional matched_address without writing the catalog. No match returns 422 with a sanitized message. POST/PUT destination returns the actual stored record; new or changed locations are resolved automatically when no valid coordinates are supplied. Provider failure does not undo the save. A successful preview may be supplied as coordinates to avoid another lookup. Existing records without matched_address remain valid.
