@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let map, layer, markers, selected;
-let catalogLayer;
+let catalogLayer, unresolvedCatalogCount=0;
 const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
 
@@ -128,7 +128,8 @@ function candidateIcon(id, planned) {
 }
 function syncCatalogPopup(record, controls) {
     const count=(working?.stops || []).filter(visit=>visit.destination_id===record.id).length;
-    controls.hours.textContent="Opening hours: "+(hoursFor(record.opening_hours || [],$("plan-date").value).join(", ") || "Closed");
+    const day=$("plan-date").value;
+    controls.hours.textContent="Opening hours: "+(day ? hoursFor(record.opening_hours || [],day).join(", ") || "Closed" : "Select a planning date");
     controls.candidate.hidden=count>0;
     controls.candidate.textContent=candidateSelection.has(record.id)?"Deselect":"Select";
     controls.candidate.disabled=busy || !working || count>0;
@@ -148,7 +149,7 @@ function updateCandidates() {
         if (marker.isPopupOpen()) marker.refreshCatalogPopup?.();
     }
     if (changedMarkers.length) catalogLayer?.refreshClusters?.(changedMarkers);
-    const unresolved = catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
+    const unresolved = unresolvedCatalogCount;
     $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected · "+planned.size+" in route ("+mappedPlanned+" mapped). Gray: available · Gold: selected · Teal: in route. Cluster rings show the same proportions.";
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
     $("clear-selection").disabled = busy || !candidateSelection.size;
@@ -167,6 +168,7 @@ function drawCatalogMarkers() {
         return;
     }
     catalogLayer.clearLayers(); catalogMarkers.clear();
+    unresolvedCatalogCount=catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
     const planned=plannedDestinationIds();
     for (const record of catalog) {
         const point=destinationPoint(record);
@@ -185,8 +187,19 @@ function drawCatalogMarkers() {
             action.onclick=()=>{if(togglePlannedDestination(record.id)) marker.closePopup();};
             popup.append(element("strong",record.name),element("div",record.location),hours,
                 element("div","Default visit: "+(record.default_service_minutes ?? 15)+" min"),warning,candidate,action);
-            marker.refreshCatalogPopup=()=>syncCatalogPopup(record,{hours,warning,candidate,action});
-            marker.refreshCatalogPopup();
+            const sync=()=>syncCatalogPopup(record,{hours,warning,candidate,action});
+            sync();
+            marker.refreshCatalogPopup=()=>{
+                const before=popup.getBoundingClientRect();
+                sync();
+                const after=popup.getBoundingClientRect();
+                if(before.width!==after.width || before.height!==after.height) {
+                    const leafletPopup=marker.getPopup();
+                    const autoPan=leafletPopup.options.autoPan;
+                    leafletPopup.options.autoPan=false;
+                    try {leafletPopup.update();} finally {leafletPopup.options.autoPan=autoPan;}
+                }
+            };
             return popup;
         });
         catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
@@ -372,11 +385,11 @@ function blankPlan() {
     const day = new Date().toLocaleDateString("sv-SE");
     return {date:day, timezone:"Europe/Zurich", start:{location:"",departure_time:"08:00"}, end:{location:"",latest_arrival_time:"18:00"}, stops:[]};
 }
-function choose(key) {
+function choose(key, preserveCandidates=false) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
-    candidateSelection.clear();
+    if (!preserveCandidates) candidateSelection.clear();
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
@@ -630,6 +643,7 @@ $("new-plan").onclick = () => {if (!busy && allowDiscard()) choose("");};
 $("duplicate-plan").onclick = () => {
     if (busy || !working) return;
     active = null;
+    candidateSelection.clear();
     $("saved-plan").value = "";
     $("plan-name").value += " (copy)";
     changed(); renderEditor();
@@ -643,7 +657,7 @@ $("save-plan").onclick = () => mutate(async () => {
         method: active ? "PUT" : "POST", headers: {"Content-Type":"application/json"},
         body: JSON.stringify({name:$("plan-name").value, plan:readEditor()})
     });
-    await refreshPlans(); choose(result.id); status("Saved.");
+    await refreshPlans(); choose(result.id,true); status("Saved.");
 });
 $("destination-search").oninput = filterCatalog;
 $("add-visit").onclick = () => {
@@ -662,7 +676,7 @@ $("show-catalog").onchange=()=>{
 };
 $("fit-catalog").onclick=fitCatalog;
 $("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();updateCandidates();};
-$("add-selected").onclick=()=>{if(busy || !working)return;transferCandidates([...candidateSelection]);candidateSelection.clear();updateCandidates();};
+$("add-selected").onclick=()=>{if(busy || !working)return;const ids=[...candidateSelection];candidateSelection.clear();if(!transferCandidates(ids)) updateCandidates();};
 initializeMap();
 $("calculate").addEventListener("click", calculate);
 (async () => {
