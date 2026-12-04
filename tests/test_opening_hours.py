@@ -72,3 +72,19 @@ def test_overlap_across_rules():
             {"days": ["Mon"], "times": ["08:00-12:00"]},
             {"days": ["Monday"], "times": ["11:00-13:00"]},
         ], date(2026, 11, 23))
+
+
+@pytest.mark.parametrize("day,closed", [(date(2026,12,23),False),(date(2026,12,24),True),(date(2027,1,3),True),(date(2027,1,4),False)])
+def test_vacation_range(day, closed):
+    hours = [{"days": ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], "times": ["08:00-18:00"]},
+             {"date":"2026-12-24","end_date":"2027-01-03","times":[]}]
+    assert (opening_hours_to_time_windows(hours, day) == []) is closed
+
+
+def test_range_replaces_hours_and_rejects_overlap():
+    hours = [{"date":"2026-12-24","end_date":"2027-01-03","times":["10:00-12:00"]}]
+    assert opening_hours_to_time_windows(hours,date(2027,1,1)) == [["2027-01-01T10:00","2027-01-01T12:00"]]
+    with pytest.raises(ValueError,match="overlapping"):
+        opening_hours_to_time_windows(hours+[{"date":"2027-01-03","times":[]}],date(2026,1,1))
+    with pytest.raises(ValueError,match="precedes"):
+        opening_hours_to_time_windows([{"date":"2027-01-03","end_date":"2027-01-01","times":[]}],date(2026,1,1))
