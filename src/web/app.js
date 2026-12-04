@@ -1,6 +1,8 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let map, layer, markers, selected;
+let catalogLayer, unresolvedCatalogCount=0;
+const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
 
 function scheduleLabels() {
@@ -67,8 +69,148 @@ function initializeMap() {
     layer = L.featureGroup().addTo(map);
     markers = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius: 45, spiderfyOnMaxZoom: true, showCoverageOnHover: false}) : L.featureGroup();
     markers.addTo(map);
+    // Keep planning markers clickable above calculated route markers, below popups.
+    map.createPane("catalogMarkers").style.zIndex=625;
+    catalogLayer = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius:35,showCoverageOnHover:false,clusterPane:"catalogMarkers",iconCreateFunction:catalogClusterIcon}) : L.featureGroup();
+    catalogLayer.addTo(map);
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
+}
+function destinationPoint(record) {
+    const c = record.coordinates;
+    if (record.draft || !record.location || !c || c.location !== record.location) return null;
+    if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude) || Math.abs(c.latitude)>90 || Math.abs(c.longitude)>180) return null;
+    return [c.latitude,c.longitude];
+}
+function plannedDestinationIds() {
+    return new Set((working?.stops || []).map(visit=>visit.destination_id));
+}
+function transferCandidates(ids) {
+    if (busy || !working) return 0;
+    const existing = plannedDestinationIds();
+    const records=new Map(catalog.map(record=>[record.id,record]));
+    let count = 0;
+    for (const id of ids) {
+        const record = records.get(id);
+        if (!record || record.draft || !record.location || existing.has(id)) continue;
+        working.stops.push({destination_id:id,service_minutes:record.default_service_minutes ?? 15});
+        existing.add(id); count++;
+    }
+    if (count) {changed();renderEditor();}
+    return count;
+}
+function togglePlannedDestination(id) {
+    if (busy || !working || !catalogMarkers.has(id)) return false;
+    const matches = working.stops.filter(visit=>visit.destination_id===id);
+    if (!matches.length) return transferCandidates([id]) === 1;
+    // Repeated visits can have different settings; remove them individually in the editor.
+    if (matches.length !== 1) return false;
+    working.stops.splice(working.stops.indexOf(matches[0]),1);
+    changed(); renderEditor();
+    return true;
+}
+function catalogClusterCounts(markers) {
+    const counts={available:0,selected:0,planned:0};
+    for (const marker of markers) counts[marker.candidateState || "available"]++;
+    return counts;
+}
+function catalogClusterIcon(cluster) {
+    const counts=catalogClusterCounts(cluster.getAllChildMarkers());
+    const total=cluster.getChildCount();
+    const selectedEnd=100*counts.selected/total;
+    const plannedEnd=100*(counts.selected+counts.planned)/total;
+    const label=total+" destinations: "+counts.available+" available, "+counts.selected+" selected, "+counts.planned+" in route";
+    return L.divIcon({className:"catalog-cluster",iconSize:[38,38],html:
+        '<div class="catalog-cluster-ring" title="'+label+'" aria-label="'+label+'" style="background:conic-gradient(#f4b942 0% '+selectedEnd+'%,#176b69 '+selectedEnd+'% '+plannedEnd+'%,#64748b '+plannedEnd+'% 100%)"><span>'+total+'</span></div>'});
+}
+function candidateIcon(id, planned) {
+    return L.divIcon({className:"catalog-pin"+(planned.has(id)?" in-plan":candidateSelection.has(id)?" is-selected":""),iconSize:[18,18],iconAnchor:[9,9]});
+}
+function syncCatalogPopup(record, controls) {
+    const count=(working?.stops || []).filter(visit=>visit.destination_id===record.id).length;
+    const day=$("plan-date").value;
+    controls.hours.textContent="Opening hours: "+(day ? hoursFor(record.opening_hours || [],day).join(", ") || "Closed" : "Select a planning date");
+    controls.candidate.hidden=count>0;
+    controls.candidate.textContent=candidateSelection.has(record.id)?"Deselect":"Select";
+    controls.candidate.disabled=busy || !working || count>0;
+    controls.action.textContent=count?"Remove from route":"Add to route";
+    controls.action.disabled=busy || !working || count>1;
+    controls.warning.hidden=count<=1;
+}
+function updateCandidates() {
+    const planned = plannedDestinationIds();
+    for (const id of candidateSelection) if (planned.has(id) || !catalogMarkers.has(id)) candidateSelection.delete(id);
+    const changedMarkers=[];
+    let mappedPlanned=0;
+    for (const [id, marker] of catalogMarkers) {
+        const state = planned.has(id) ? "planned" : candidateSelection.has(id) ? "selected" : "available";
+        if (state==="planned") mappedPlanned++;
+        if (marker.candidateState !== state) {marker.candidateState=state;marker.setIcon(candidateIcon(id,planned));changedMarkers.push(marker);}
+        if (marker.isPopupOpen()) marker.refreshCatalogPopup?.();
+    }
+    if (changedMarkers.length) catalogLayer?.refreshClusters?.(changedMarkers);
+    const unresolved = unresolvedCatalogCount;
+    $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected · "+planned.size+" in route ("+mappedPlanned+" mapped). Gray: available · Gold: selected · Teal: in route. Cluster rings show the same proportions.";
+    $("add-selected").disabled = busy || !working || !candidateSelection.size;
+    $("clear-selection").disabled = busy || !candidateSelection.size;
+    $("fit-catalog").disabled = !catalogMarkers.size;
+}
+function toggleCandidate(id) {
+    if (busy || !working || plannedDestinationIds().has(id) || !catalogMarkers.has(id)) return;
+    if (candidateSelection.has(id)) candidateSelection.delete(id);
+    else candidateSelection.add(id);
+    updateCandidates();
+}
+function drawCatalogMarkers() {
+    if (!catalogLayer) {
+        $("fit-catalog").disabled=true; $("show-catalog").disabled=true;
+        $("catalog-map-status").textContent="Map unavailable; use the destination selector.";
+        return;
+    }
+    catalogLayer.clearLayers(); catalogMarkers.clear();
+    unresolvedCatalogCount=catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
+    const planned=plannedDestinationIds();
+    for (const record of catalog) {
+        const point=destinationPoint(record);
+        if (!point) continue;
+        const marker=L.marker(point,{pane:"catalogMarkers",icon:candidateIcon(record.id,planned),title:record.name,alt:record.name});
+        marker.candidateState=planned.has(record.id)?"planned":candidateSelection.has(record.id)?"selected":"available";
+        marker.bindTooltip(element("span",record.name));
+        marker.bindPopup(()=>{
+            const popup=element("div","");popup.className="catalog-popup";
+            const hours=element("div","");
+            const warning=element("div","Multiple visits — remove individual visits in the route editor.");
+            const candidate=element("button","");
+            const action=element("button","");
+            candidate.type=action.type="button";
+            candidate.onclick=()=>toggleCandidate(record.id);
+            action.onclick=()=>{if(togglePlannedDestination(record.id)) marker.closePopup();};
+            popup.append(element("strong",record.name),element("div",record.location),hours,
+                element("div","Default visit: "+(record.default_service_minutes ?? 15)+" min"),warning,candidate,action);
+            const sync=()=>syncCatalogPopup(record,{hours,warning,candidate,action});
+            sync();
+            marker.refreshCatalogPopup=()=>{
+                const before=popup.getBoundingClientRect();
+                sync();
+                const after=popup.getBoundingClientRect();
+                if(before.width!==after.width || before.height!==after.height) {
+                    const leafletPopup=marker.getPopup();
+                    const autoPan=leafletPopup.options.autoPan;
+                    leafletPopup.options.autoPan=false;
+                    try {leafletPopup.update();} finally {leafletPopup.options.autoPan=autoPan;}
+                }
+            };
+            return popup;
+        });
+        catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
+    }
+    updateCandidates();
+}
+function fitCatalog() {
+    if (!map || !catalogLayer) return;
+    if (!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
+    const bounds=catalogLayer.getBounds();
+    if(bounds.isValid()) map.fitBounds(bounds,{padding:[30,30],maxZoom:15});
 }
 function itineraryName(visit) {
     return visit.role === "start" ? "Start" : visit.role === "end" ? "End" : visit.name;
@@ -164,6 +306,7 @@ function status(message, error = false) {
 async function calculate() {
     if (busy || !working) return;
     busy = true;
+    if (catalogLayer) updateCandidates();
     clearTimeout(validationTimer); ++validationRevision;
     const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
     const states = controls.map(n=>n.disabled);
@@ -191,6 +334,7 @@ async function calculate() {
         updateState();
         controls.forEach((n,i)=>n.disabled=states[i]);
         $("calculate").disabled = false;
+        if (catalogLayer) updateCandidates();
     }
 }
 
@@ -241,10 +385,11 @@ function blankPlan() {
     const day = new Date().toLocaleDateString("sv-SE");
     return {date:day, timezone:"Europe/Zurich", start:{location:"",departure_time:"08:00"}, end:{location:"",latest_arrival_time:"18:00"}, stops:[]};
 }
-function choose(key) {
+function choose(key, preserveCandidates=false) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
+    if (!preserveCandidates) candidateSelection.clear();
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
@@ -397,6 +542,7 @@ function renderEditor() {
     });
     $("delete-plan").disabled = !active;
     $("duplicate-plan").disabled = !working;
+    if (catalogLayer) updateCandidates();
 }
 function validClockTimestamp(value) {
     return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value);
@@ -471,18 +617,19 @@ function editorError(error) { if(error.issues?.length) showIssues(error.issues);
 async function mutate(action) {
     if (busy || !working) return;
     busy = true;
+    if (catalogLayer) updateCandidates();
     clearTimeout(validationTimer); ++validationRevision;
     const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
     buttons.forEach(b => b.disabled = true);
     $("calculate").disabled = true;
     try {await action();} catch (error) {editorError(error);}
-    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false; scheduleValidation();}
+    finally {busy = false; buttons.forEach((b,i) => b.disabled = states[i]); $("delete-plan").disabled = !active; $("calculate").disabled = false; scheduleValidation();if(catalogLayer) updateCandidates();}
 }
 function changeDate() {
     if (!working || busy) return;
     const day=$("plan-date").value;
-    if(!day) {showWeekday();changed();return;}
+    if(!day) {showWeekday();changed();if(catalogLayer) updateCandidates();return;}
     const old=working.date;
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
     working.date=day;
@@ -496,6 +643,7 @@ $("new-plan").onclick = () => {if (!busy && allowDiscard()) choose("");};
 $("duplicate-plan").onclick = () => {
     if (busy || !working) return;
     active = null;
+    candidateSelection.clear();
     $("saved-plan").value = "";
     $("plan-name").value += " (copy)";
     changed(); renderEditor();
@@ -509,7 +657,7 @@ $("save-plan").onclick = () => mutate(async () => {
         method: active ? "PUT" : "POST", headers: {"Content-Type":"application/json"},
         body: JSON.stringify({name:$("plan-name").value, plan:readEditor()})
     });
-    await refreshPlans(); choose(result.id); status("Saved.");
+    await refreshPlans(); choose(result.id,true); status("Saved.");
 });
 $("destination-search").oninput = filterCatalog;
 $("add-visit").onclick = () => {
@@ -521,6 +669,14 @@ $("timezone").oninput = () => {if (!working || busy) return; working.timezone=$(
 $("plan-date").onchange = changeDate;
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
+$("show-catalog").onchange=()=>{
+    if(!map || !catalogLayer) return;
+    if($("show-catalog").checked) catalogLayer.addTo(map);
+    else map.removeLayer(catalogLayer);
+};
+$("fit-catalog").onclick=fitCatalog;
+$("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();updateCandidates();};
+$("add-selected").onclick=()=>{if(busy || !working)return;const ids=[...candidateSelection];candidateSelection.clear();if(!transferCandidates(ids)) updateCandidates();};
 initializeMap();
 $("calculate").addEventListener("click", calculate);
 (async () => {
@@ -530,6 +686,8 @@ $("calculate").addEventListener("click", calculate);
     filterCatalog();
     await refreshPlans();
     choose(saved[0]?.id);
+    drawCatalogMarkers();
+    fitCatalog();
     $("calculate").disabled = false;
     $("save-plan").disabled = false;
 })().catch(error => status("Could not load plans: "+error.message, true));

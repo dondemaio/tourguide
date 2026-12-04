@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tourguide</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="/static/style.css?v=12">
+<link rel="stylesheet" href="/static/style.css?v=16">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <script defer src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script defer src="/static/clock-picker.js?v=1"></script>
-<script defer src="/static/app.js?v=25"></script>
+<script defer src="/static/app.js?v=31"></script>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body>
@@ -37,7 +37,7 @@
 
 <section id="totals" class="totals" aria-label="Route totals"></section>
 <div class="workspace">
-<section class="panel"><h2>Route map</h2><div id="map" aria-label="Interactive route map"></div><p id="map-note"></p><a id="external" hidden target="_blank" rel="noopener noreferrer">Open in Google Maps</a></section>
+<section class="panel planning-map"><h2>Planning and route map</h2><div class="map-controls"><label><input type="checkbox" id="show-catalog" checked> Show saved destinations</label><button id="fit-catalog" type="button">Fit destinations</button><button id="add-selected" type="button" disabled>Add selected</button><button id="clear-selection" type="button" disabled>Clear selection</button></div><p id="catalog-map-status" role="status"></p><div id="map" aria-label="Interactive planning and route map"></div><p id="map-note"></p><a id="external" hidden target="_blank" rel="noopener noreferrer">Open in Google Maps</a></section>
 <section class="panel"><h2>Itinerary</h2><ol id="visits"></ol><h3>Omitted visits</h3><ul id="omitted"></ul></section>
 </div>
 </main>

@@ -1,9 +1,11 @@
-const {test} = require("node:test");
+const {test,beforeEach} = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 
 const source = fs.readFileSync("src/web/app.js", "utf8");
+let context;
+beforeEach(()=>{
 const elements = new Map();
 const document = {
     getElementById(id) {
@@ -13,11 +15,11 @@ const document = {
     querySelectorAll() { return []; },
     querySelector() { return null; }
 };
-const context = vm.createContext({document, Intl, Date, console});
+context = vm.createContext({document, Intl, Date, console, clearTimeout(){}, setTimeout(){return 1;}});
 // Evaluate the real editor functions without attaching browser event handlers or starting network requests.
 vm.runInContext(source.slice(0, source.indexOf('$("saved-plan").onchange')), context);
+});
 function run(code) { return vm.runInContext(code, context); }
-run("globalThis.realScheduleValidation=scheduleValidation");
 function setup() {
     run(`working = {date:"2026-12-03",timezone:"Europe/Zurich", start:{location:"A",departure_time:"08:00"}, end:{location:"B",latest_arrival_time:"19:00"}, stops:[]};
     $("plan-date").value="2026-12-03"; $("timezone").value=working.timezone;
@@ -107,8 +109,6 @@ test("endpoint timestamps use unambiguous 24-hour times", () => {
 test("obsolete validation responses cannot overwrite newer feedback", async () => {
     setup();
     const original=run("scheduleValidation");
-    // Restore the real function after the rescheduling test stub.
-    run("scheduleValidation=globalThis.realScheduleValidation");
     run(`globalThis.pendingTimers=[]; globalThis.pendingRequests=[]; globalThis.feedback=[];
         clearTimeout=()=>{};
         globalThis.setTimeout=fn=>{pendingTimers.push(fn);return pendingTimers.length;};
@@ -137,4 +137,133 @@ test("obsolete validation responses cannot overwrite newer feedback", async () =
  test("date range overrides catalog hours inclusively",()=>{
     assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-02",end_date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
     assert.equal(run('JSON.stringify(hoursFor([{date:"2026-12-02",end_date:"2026-12-04",times:["10:00-12:00"]}],"2026-12-03"))'),'["10:00-12:00"]');
+});
+
+test("planning map only uses valid address-bound regular destinations", () => {
+    assert.equal(run('JSON.stringify(destinationPoint({location:"A",coordinates:{location:"A",latitude:47,longitude:8}}))'),"[47,8]");
+    assert.equal(run('destinationPoint({draft:true,location:"A",coordinates:{location:"A",latitude:47,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"B",coordinates:{location:"A",latitude:47,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"A",coordinates:{location:"A",latitude:91,longitude:8}})'),null);
+    assert.equal(run('destinationPoint({location:"A"})'),null);
+});
+test("candidate transfer preserves existing visits and avoids duplicates", () => {
+    setup();
+    run(`busy=false; changed=()=>{}; renderEditor=()=>{};
+        catalog=[{id:"a",location:"A"},{id:"b",location:"B",default_service_minutes:25},{id:"c",location:"C",draft:true}];
+        working.stops=[{destination_id:"a",service_minutes:45,required:false,priority:2}];`);
+    assert.equal(run('transferCandidates(["a","b","b","c","missing"])'),1);
+    assert.equal(run('JSON.stringify(working.stops)'),JSON.stringify([{destination_id:"a",service_minutes:45,required:false,priority:2},{destination_id:"b",service_minutes:25}]));
+    run("busy=true");
+    assert.equal(run('transferCandidates(["b"])'),0);
+    run("busy=false");
+});
+
+test("direct map editing adds and removes a single visit without touching repeated visits", () => {
+    setup();
+    run(`busy=false; changed=()=>{}; renderEditor=()=>{};
+        catalog=[{id:"a",location:"A",default_service_minutes:25}];
+        catalogMarkers.set("a",{});`);
+    assert.equal(run('togglePlannedDestination("a")'),true);
+    assert.equal(run('working.stops[0].service_minutes'),25);
+    assert.equal(run('togglePlannedDestination("a")'),true);
+    assert.equal(run('working.stops.length'),0);
+    run('working.stops=[{destination_id:"a",service_minutes:10},{destination_id:"a",service_minutes:20}]');
+    assert.equal(run('togglePlannedDestination("a")'),false);
+    assert.equal(run('working.stops.length'),2);
+    run('busy=true');
+    assert.equal(run('togglePlannedDestination("a")'),false);
+    run('busy=false; catalogMarkers.clear()');
+});
+
+test("manual candidate selection is separate from planned visits", () => {
+    setup();
+    run(`busy=false; candidateSelection.clear(); catalogMarkers.clear();
+        catalogMarkers.set("a",{}); catalogMarkers.set("b",{});
+        globalThis.originalUpdateCandidates=updateCandidates;
+        updateCandidates=()=>{};`);
+    try {
+        run('toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),true);
+        assert.equal(run('working.stops.length'),0);
+        run('toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),false);
+        run('working.stops=[{destination_id:"b"}]; toggleCandidate("b")');
+        assert.equal(run('candidateSelection.has("b")'),false);
+        run('busy=true; toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),false);
+    } finally {
+        run('busy=false; candidateSelection.clear(); catalogMarkers.clear(); updateCandidates=originalUpdateCandidates');
+    }
+});
+
+test("open catalog popup synchronizes on external selection and plan changes", () => {
+    setup();
+    run(`busy=false; candidateSelection.clear(); catalogMarkers.clear();
+        globalThis.popupRecord={id:"a",location:"A",opening_hours:[{date:"2026-12-03",times:["08:00-12:00"]}]};
+        globalThis.popupControls={hours:{},warning:{},candidate:{},action:{}};
+        globalThis.markerRefreshes=0;
+        catalogMarkers.set("a",{candidateState:"selected",setIcon(){},isPopupOpen(){return true;},refreshCatalogPopup(){markerRefreshes++;syncCatalogPopup(popupRecord,popupControls);}});
+        globalThis.L={divIcon:options=>options};
+        candidateSelection.add("a"); updateCandidates();`);
+    try {
+        assert.equal(run("popupControls.candidate.textContent"),"Deselect");
+        run("candidateSelection.clear(); updateCandidates()");
+        assert.equal(run("popupControls.candidate.textContent"),"Select");
+        run('working.stops=[{destination_id:"a"}]; updateCandidates()');
+        assert.equal(run("popupControls.candidate.hidden"),true);
+        assert.equal(run("popupControls.action.textContent"),"Remove from route");
+        run('working.stops.push({destination_id:"a"}); updateCandidates()');
+        assert.equal(run("popupControls.action.disabled"),true);
+        assert.equal(run("popupControls.warning.hidden"),false);
+        run('working.stops=[]; $("plan-date").value="2026-12-04"; busy=true; updateCandidates()');
+        assert.equal(run("popupControls.hours.textContent"),"Opening hours: Closed");
+        assert.equal(run("popupControls.action.disabled"),true);
+        run("busy=false; updateCandidates()");
+        assert.equal(run("popupControls.action.disabled"),false);
+        assert.equal(run("popupControls.candidate.hidden"),false);
+        assert.equal(run("popupControls.warning.hidden"),true);
+    } finally {
+        run("busy=false; candidateSelection.clear(); catalogMarkers.clear()");
+    }
+});
+
+test("catalog clusters count mixed destination states", () => {
+    assert.equal(run('JSON.stringify(catalogClusterCounts([{candidateState:"selected"},{candidateState:"planned"},{candidateState:"available"},{candidateState:"selected"},{}]))'),
+        '{"available":2,"selected":2,"planned":1}');
+});
+
+test("cluster refresh targets changed markers even when catalog is hidden",()=>{
+    setup();
+    run(`globalThis.L={divIcon:options=>options};
+        globalThis.refreshes=[];
+        catalogLayer={refreshClusters:items=>refreshes.push(items.map(m=>m.id))};
+        globalThis.makeMarker=id=>({id,candidateState:"available",setIcon(){},isPopupOpen(){return false;}});
+        catalogMarkers.set("a",makeMarker("a"));catalogMarkers.set("b",makeMarker("b"));
+        candidateSelection.add("a");candidateSelection.add("b");updateCandidates();`);
+    assert.equal(run("JSON.stringify(refreshes)"),'[["a","b"]]');
+    run("updateCandidates()");
+    assert.equal(run("refreshes.length"),1);
+    run("candidateSelection.clear();updateCandidates()");
+    assert.equal(run("JSON.stringify(refreshes[1])"),'["a","b"]');
+    run('candidateSelection.add("a");updateCandidates();working.stops=[{destination_id:"a"}];updateCandidates()');
+    assert.equal(run('candidateSelection.has("a")'),false);
+    assert.equal(run('catalogMarkers.get("a").candidateState'),"planned");
+    assert.equal(run("JSON.stringify(refreshes[3])"),'["a"]');
+    run('working.stops=[{destination_id:"b"}];updateCandidates()');
+    assert.equal(run("JSON.stringify(refreshes[4])"),'["a","b"]');
+});
+test("saving preserves candidates but switching plans clears them",()=>{
+    setup();
+    run(`$("timezone").options=[{value:working.timezone}];
+        renderEditor=()=>{};status=()=>{};scheduleValidation=()=>{};
+        saved=[{id:"a",name:"Example",plan:working},{id:"b",name:"Other",plan:working}];
+        candidateSelection.add("x");choose("a",true);`);
+    assert.equal(run('candidateSelection.has("x")'),true);
+    run('choose("b")');
+    assert.equal(run("candidateSelection.size"),0);
+});
+test("popup distinguishes missing date from closed destination",()=>{
+    setup();
+    run('globalThis.controls={hours:{},candidate:{},action:{},warning:{}}; $("plan-date").value="";syncCatalogPopup({id:"a"},controls)');
+    assert.equal(run("controls.hours.textContent"),"Opening hours: Select a planning date");
 });
