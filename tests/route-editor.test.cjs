@@ -226,3 +226,8 @@ test("open catalog popup synchronizes on external selection and plan changes", (
         run("busy=false; candidateSelection.clear(); catalogMarkers.clear()");
     }
 });
+
+test("catalog clusters count mixed destination states", () => {
+    assert.equal(run('JSON.stringify(catalogClusterCounts([{candidateState:"selected"},{candidateState:"planned"},{candidateState:"available"},{candidateState:"selected"},{}]))'),
+        '{"available":2,"selected":2,"planned":1}');
+});
