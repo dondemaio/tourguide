@@ -30,7 +30,8 @@ def opening_hours_to_time_windows(opening_hours, route_date):
     recurring = []
     overrides = {}
     schedules = {}
-    exceptions = {}
+    exceptions = []
+    date_override = None
     for entry in opening_hours:
         if not isinstance(entry, dict) or "times" not in entry:
             raise ValueError("Opening-hours entries require times")
@@ -38,12 +39,18 @@ def opening_hours_to_time_windows(opening_hours, route_date):
             raise ValueError("Opening-hours times must be a list")
         intervals = [_parse_time_range(value) for value in entry["times"]]
         if "date" in entry:
-            if set(entry) != {"date", "times"}:
+            if set(entry) - {"date", "end_date", "times"}:
                 raise ValueError("Date exceptions cannot contain recurring rules")
             day = date.fromisoformat(str(entry["date"]))
-            if day in exceptions:
-                raise ValueError(f"Duplicate opening-hours exception: {day}")
-            exceptions[day] = intervals
+            end_day = date.fromisoformat(str(entry.get("end_date", entry["date"])))
+            if end_day < day:
+                raise ValueError("Opening-hours exception end date precedes start date")
+            if any(day <= previous_end and previous_start <= end_day
+                   for previous_start, previous_end in exceptions):
+                raise ValueError("Duplicate or overlapping opening-hours date exceptions")
+            exceptions.append((day, end_day))
+            if day <= route_date <= end_day:
+                date_override = intervals
         else:
             if set(entry) - {"days", "times", "week_of_month"} or not isinstance(entry.get("days"), list) or not entry["days"]:
                 raise ValueError("Recurring opening hours require days and times")
@@ -64,7 +71,7 @@ def opening_hours_to_time_windows(opening_hours, route_date):
         _check_overlaps(intervals)
 
     merged = []
-    for start, end in sorted(exceptions.get(route_date, overrides.get(route_date.weekday(), recurring))):
+    for start, end in sorted(date_override if date_override is not None else overrides.get(route_date.weekday(), recurring)):
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
         else:
