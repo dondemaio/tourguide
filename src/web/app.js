@@ -102,7 +102,10 @@ function candidateIcon(id, planned) {
 function updateCandidates() {
     const planned = plannedDestinationIds();
     for (const id of candidateSelection) if (planned.has(id) || !catalogMarkers.has(id)) candidateSelection.delete(id);
-    for (const [id, marker] of catalogMarkers) marker.setIcon(candidateIcon(id,planned));
+    for (const [id, marker] of catalogMarkers) {
+        const state = planned.has(id) ? "planned" : candidateSelection.has(id) ? "selected" : "available";
+        if (marker.candidateState !== state) {marker.setIcon(candidateIcon(id,planned));marker.candidateState=state;}
+    }
     const unresolved = catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
     $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected. Gray: available · Gold: selected · Teal: in plan.";
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
@@ -117,6 +120,7 @@ function toggleCandidate(id) {
 }
 function drawCatalogMarkers() {
     if (!catalogLayer) {
+        $("fit-catalog").disabled=true; $("show-catalog").disabled=true;
         $("catalog-map-status").textContent="Map unavailable; use the destination selector.";
         return;
     }
@@ -476,7 +480,7 @@ function renderEditor() {
     });
     $("delete-plan").disabled = !active;
     $("duplicate-plan").disabled = !working;
-    if (catalogLayer) updateCandidates();
+    if (catalogLayer) {map.closePopup();updateCandidates();}
 }
 function validClockTimestamp(value) {
     return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value);
