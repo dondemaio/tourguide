@@ -154,6 +154,7 @@ def export_destinations(repository, format, ids=None):
         if "opening_hours" in record:
             hours = "; ".join(
                 f"{entry.get('date', ', '.join(entry.get('days', [])))}"
+                f"{' – ' + str(entry['end_date']) if 'end_date' in entry else ''}"
                 + (f" (week {entry['week_of_month']})" if "week_of_month" in entry else "")
                 + ": " + (", ".join(entry["times"]) or "Closed")
                 for entry in record["opening_hours"]

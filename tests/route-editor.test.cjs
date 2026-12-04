@@ -133,3 +133,8 @@ test("obsolete validation responses cannot overwrite newer feedback", async () =
     assert.equal(run('JSON.stringify(customizationBadges({required:false}).map(b=>b[0]))'),'["Optional (Prio 3)"]');
     assert.equal(run('JSON.stringify(customizationBadges({required:false,priority:3,opening_hours:[]}).map(b=>b[0]))'),'["Optional (Prio 3)","Custom hours"]');
 });
+
+ test("date range overrides catalog hours inclusively",()=>{
+    assert.equal(run('JSON.stringify(hoursFor([{days:["Thu"],times:["08:00-12:00"]},{date:"2026-12-02",end_date:"2026-12-03",times:[]}],"2026-12-03"))'),"[]");
+    assert.equal(run('JSON.stringify(hoursFor([{date:"2026-12-02",end_date:"2026-12-04",times:["10:00-12:00"]}],"2026-12-03"))'),'["10:00-12:00"]');
+});

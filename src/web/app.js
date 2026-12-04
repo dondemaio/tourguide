@@ -230,7 +230,7 @@ function hoursFor(rules, day) {
     const date = new Date(day+"T12:00Z");
     const weekday = ["sun","mon","tue","wed","thu","fri","sat"][date.getUTCDay()];
     const matching = rules.filter(r => r.days?.some(d => d.toLowerCase().slice(0,3) === weekday));
-    const exception = rules.find(r => r.date === day);
+    const exception = rules.find(r => r.date && r.date <= day && day <= (r.end_date ?? r.date));
     const recurring = matching.filter(r => r.week_of_month === Math.ceil(date.getUTCDate()/7));
     return (exception ? exception.times : (recurring.length ? recurring : matching.filter(r => r.week_of_month === undefined)).flatMap(r => r.times)).slice().sort();
 }

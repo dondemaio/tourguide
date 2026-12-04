@@ -24,4 +24,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --check src/web/app.js
-      - run: node --test tests/route-editor.test.cjs
+      - run: node --test tests/*.test.cjs
+
+      - run: node --check src/web/destinations.js

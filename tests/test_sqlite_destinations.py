@@ -116,3 +116,26 @@ def test_unsupported_provenance_rejected(tmp_path, value):
         repo.add({"id": "a", "name": "Museum", "draft": True,
                   "provenance": {"value": value}})
     assert repo.list() == []
+
+
+@pytest.mark.parametrize("end_date", ["2027-01-03", "'2027-01-03'"])
+def test_date_range_migration_and_import(tmp_path, end_date):
+    from destination_exchange import review_import, commit_import
+    legacy = YamlDestinationRepository(tmp_path / "destinations.yaml")
+    content = f"""- id: a
+  name: Museum
+  draft: true
+  opening_hours:
+    - date: 2026-12-24
+      end_date: {end_date}
+      times: []
+"""
+    legacy.path.write_text(content)
+    expected = [{"date": "2026-12-24", "end_date": "2027-01-03", "times": []}]
+    assert legacy.get("a")["opening_hours"] == expected
+    path = tmp_path / "catalog.db"
+    repo = SqliteDestinationRepository(path, legacy)
+    assert repo.get("a")["opening_hours"] == expected
+    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    assert commit_import(candidates, [0], repo)[0].status == "added"
+    assert SqliteDestinationRepository(path).get("b")["opening_hours"] == expected

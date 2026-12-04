@@ -59,6 +59,30 @@ function iconButton(label, path, action) {
     const shape = document.createElementNS(svg.namespaceURI, "path");
     shape.setAttribute("d", path); svg.append(shape); n.append(svg); return n;
 }
+function websiteUrl(value) {
+    if (!value?.trim()) return null;
+    try {
+        const url = new URL(value.trim());
+        return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+    } catch { return null; }
+}
+function websiteCell(record) {
+    const cell = el("td");
+    const url = websiteUrl(record.website);
+    if (url) {
+        const link = el("a", record.website.trim());
+        link.className = "website-link";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = url;
+        link.setAttribute("aria-label", "Open website for " + record.name + " in a new tab");
+        cell.append(link);
+    } else {
+        cell.textContent = record.website ? "Invalid URL" : "—";
+    }
+    return cell;
+}
 function drawRecords() {
     const visible = filtered(); $("records").replaceChildren();
     for (const record of visible) {
@@ -68,12 +92,12 @@ function drawRecords() {
         actions.append(iconButton("Edit " + record.name, "M12 20h9M16 4l4 4M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-4 1z", () => openEditor(record)),
             iconButton("Delete " + record.name, "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7", () => remove(record)));
         for (const control of actions.children) control.disabled = busy;
-        row.append(name,el("td",record.location || "Not specified"),el("td",(record.tags || []).join(", ")),actions); $("records").append(row);
+        row.append(name,el("td",record.location || "Not specified"),websiteCell(record),el("td",(record.tags || []).join(", ")),actions); $("records").append(row);
     }
     $("count").textContent = loaded ? visible.length + " of " + records.length + " destinations" : "Catalog not loaded";
     if (!visible.length) {
         const row = el("tr"), cell = el("td", !loaded ? "Load the catalog using Refresh." : records.length ? "No matching destinations." : "No destinations yet.");
-        cell.colSpan = 4; row.append(cell); $("records").append(row);
+        cell.colSpan = 5; row.append(cell); $("records").append(row);
     }
 }
 async function refresh() {
@@ -125,6 +149,58 @@ function setSlots(row,times) { row.querySelector(".slots").replaceChildren(); ti
 function select(values,value) {
     const n=el("select"); for(const v of values){const o=el("option",String(v));o.value=v;n.append(o);} n.value=value;return n;
 }
+function selectedCopyRows(rows,targets,sourceDay) {
+    const selectedDays=new Set(targets.filter(({control})=>control.checked).map(({day})=>day));
+    return [...rows].filter(row=>row.dataset.kind==="weekly" && row.dataset.day!==sourceDay && selectedDays.has(row.dataset.day));
+}
+function displayDate(value) {
+    return value ? value.split("-").reverse().join("/") : "";
+}
+function parseDisplayDate(value) {
+    const raw=value.trim();
+    const match=/^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(raw)
+        || /^(\d{1,2})(?:\s*[/.\-]\s*|\s+)(\d{1,2})(?:\s*[/.\-]\s*|\s+)(\d{2}|\d{4})$/.exec(raw);
+    if(!match || match[3]==="0000") return "";
+    const year=match[3].length===2?"20"+match[3]:match[3];
+    const iso=year+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
+    const date=new Date(iso+"T00:00:00Z");
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===iso ? iso : "";
+}
+function dateField(value, end=false) {
+    const control=input("text",displayDate(value));
+    control.placeholder="dd/mm/yyyy";
+    control.title="Date: dd/mm/yyyy, e.g. 241226 or 24 12 26";
+    control.className="exception-date"+(end?" exception-end-date":"");
+    const wrapper=el("span");
+    wrapper.className="formatted-date";
+    const picker=input("date",value);
+    picker.className="native-date-picker";
+    picker.setAttribute("aria-label",end?"Choose end date":"Choose start date");
+    control.setAttribute("aria-label",end?"End date (dd/mm/yyyy)":"Start date (dd/mm/yyyy)");
+    const calendar=el("span","▦");
+    calendar.className="date-calendar";
+    calendar.setAttribute("aria-hidden","true");
+    const trigger=el("span");
+    trigger.className="date-picker-trigger";
+    trigger.append(calendar,picker);
+    control.addEventListener("input",()=>{picker.value=parseDisplayDate(control.value);});
+    const normalize=()=>{const iso=parseDisplayDate(control.value);if(iso)control.value=displayDate(iso);};
+    control.addEventListener("blur",normalize);
+    control.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();normalize();}});
+    const sync=()=>{
+        control.value=displayDate(picker.value);
+        control.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    picker.addEventListener("input",sync);
+    picker.addEventListener("change",sync);
+    picker.addEventListener("click",()=>{
+        if(typeof picker.showPicker==="function") {
+            try { picker.showPicker(); } catch {}
+        }
+    });
+    wrapper.append(control,trigger);
+    return wrapper;
+}
 function scheduleRow(kind, rule={}) {
     const row=el("div");row.className="schedule-row";row.dataset.kind=kind;
     const heading=el("div");heading.className="schedule-heading";
@@ -132,17 +208,25 @@ function scheduleRow(kind, rule={}) {
     else if(kind==="recurring"){
         const day=select(days,rule.day || days[0]),week=select([1,2,3,4,5],rule.week_of_month || 1);
         day.className="exception-day";week.className="exception-week";heading.append(field("Weekday",day),field("Week of month",week));
-    } else {const date=input("date",rule.date);date.className="exception-date";heading.append(field("Date",date));}
+    } else {const date=dateField(rule.date);const end=dateField(rule.end_date,true);heading.append(field("From",date),field("To (optional)",end));}
     const slots=el("div");slots.className="slots";
     const actions=el("div");actions.className="schedule-actions";
     actions.append(button("+",()=>{const control=slot(row);dirty=true;scheduleEdited=true;validateForm();control.focus();}));
     if(kind==="weekly") {
         const copy=el("details");const summary=el("summary","Copy to…");copy.append(summary);
-        const targets=days.filter(d=>d!==rule.day).map(d=>{const c=input("checkbox","");c.value=d;copy.append(field(d,c));return c;});
-        copy.append(button("Weekdays",()=>targets.forEach(c=>c.checked=days.indexOf(c.value)<5)),button("All days",()=>targets.forEach(c=>c.checked=true)),button("Apply",()=>{
+        const targets=days.filter(day=>day!==rule.day).map(day=>{
+            const control=input("checkbox",day);
+            control.autocomplete="off";
+            const label=el("label");
+            label.className="copy-target-day";
+            label.append(control,document.createTextNode(day));
+            copy.append(label);
+            return {day,control};
+        });
+        copy.append(button("Weekdays",()=>targets.forEach(({day,control})=>control.checked=days.indexOf(day)<5)),button("All days",()=>targets.forEach(({control})=>control.checked=true)),button("Apply",()=>{
             const source=readSlots(row);if(!source.valid)return;
             const times=source.entries.map(e=>clock(e.start)+"-"+clock(e.end));
-            const selected=[...$("hours").children].filter(r=>targets.some(c=>c.checked && c.value===r.dataset.day));
+            const selected=selectedCopyRows($("hours").children,targets,rule.day);
             if(selected.some(r=>r.querySelector(".slot") && JSON.stringify(readSlots(r).entries.map(e=>clock(e.start)+"-"+clock(e.end)))!==JSON.stringify(times)) && !confirm("Replace existing opening hours on selected days?"))return;
             selected.forEach(r=>setSlots(r,times));copy.open=false;dirty=true;scheduleEdited=true;validateForm();
         }));actions.append(copy);
@@ -167,7 +251,7 @@ function fillHours(rules) {
     for(const rule of recurring.values()) $("recurring").append(scheduleRow("recurring",rule));
 }
 function collectHours() {
-    let valid=true;const rules=[],keys=new Set();
+    let valid=true;const rules=[],keys=new Set(),dateRanges=[];
     for(const row of document.querySelectorAll(".schedule-row")){
         const {entries,valid:complete}=readSlots(row),message=row.querySelector(".schedule-message");
         message.replaceChildren();let error=!complete;
@@ -182,7 +266,16 @@ function collectHours() {
         let rule;
         if(row.dataset.kind==="weekly")rule={days:[row.dataset.day],times};
         else if(row.dataset.kind==="recurring")rule={days:[row.querySelector(".exception-day").value],week_of_month:Number(row.querySelector(".exception-week").value),times};
-        else {rule={date:row.querySelector(".exception-date").value,times};if(!rule.date){error=true;message.append(el("span","Date required."));}}
+        else {rule={date:parseDisplayDate(row.querySelector(".exception-date").value),times};const rawEnd=row.querySelector(".exception-end-date").value.trim();const end=parseDisplayDate(rawEnd);
+            if(end)rule.end_date=end;
+            if(!rule.date || (rawEnd && !end)){error=true;message.append(el("span","Enter valid dates (e.g. 24/12/2026, 241226 or 24 12 26)."));}
+            else if(end && end<rule.date){error=true;message.append(el("span","End date precedes start date."));}
+            else {
+                const last=end||rule.date;
+                if(dateRanges.some(([a,b])=>rule.date<=b && a<=last)){error=true;message.append(el("span","Overlapping date exceptions."));}
+                dateRanges.push([rule.date,last]);
+            }
+        }
         const key=rule.date || JSON.stringify([rule.days,rule.week_of_month]);
         if(keys.has(key)){error=true;message.append(el("span","Duplicate exception."));}keys.add(key);
         message.classList.toggle("error",error);valid=valid&&!error;rules.push(rule);
@@ -257,7 +350,7 @@ function preview(record, index) {
     details.append(el("p","Status: "+(record.draft?"Draft":"Regular")),el("p","Notes: "+(destinationNotes(record) || "None")),el("strong","Opening hours"));
     if (!record.opening_hours?.length) details.append(el("p","Not specified"));
     for (const rule of record.opening_hours || []) {
-        details.append(el("p",(rule.date || (rule.days || []).join(", ")) +
+        details.append(el("p",(rule.date ? displayDate(rule.date)+(rule.end_date ? " – "+displayDate(rule.end_date) : "") : (rule.days || []).join(", ")) +
             (rule.week_of_month ? " (week " + rule.week_of_month + ")" : "") + ": " +
             ((rule.times || []).join(", ") || "Closed")));
     }

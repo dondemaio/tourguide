@@ -72,8 +72,9 @@ def validate_destination(record):
         except RecursionError as exc:
             raise ValueError("Provenance must not contain recursive values") from exc
     for rule in normalized.get("opening_hours", []):
-        if "date" in rule:
-            rule["date"] = date.fromisoformat(str(rule["date"])).isoformat()
+        for key in ("date", "end_date"):
+            if key in rule:
+                rule[key] = date.fromisoformat(str(rule[key])).isoformat()
     return normalized
 
 
