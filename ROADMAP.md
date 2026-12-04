@@ -34,7 +34,7 @@ Reliable solver behavior, reusable destinations, structured results and callable
 | #19 (proposed) | Destination coordinate management and graphical address verification |
 | #20 (proposed) | Saved destination markers on planning map and individual selection |
 | #21 (proposed) | Freehand polygon selection and candidate management |
-| #22 (proposed) | Geographic buffer and nearby destination suggestions |
+| Deferred | Geographic buffer and nearby destination suggestions (optional future enhancement) |
 | #23 (proposed) | Destination import/export Web UI, candidate inbox and import review |
 | #24+ | Destination discovery interface and first backend, geographic discovery UI and shared import workflow |
 | Later | Website enrichment, field-level change review, advanced planning, additional providers and collaboration |
@@ -77,12 +77,12 @@ Initial delivery:
 - Reuse persisted destination coordinates and existing map integration. Report unresolved locations and exclude drafts from route candidates. Do not automatically bulk-geocode on map load.
 - Display saved destinations on the planning map before route calculation.
 - Provide an explicit freehand selection mode: press, drag an outline and release to close the polygon automatically. Preserve ordinary map navigation outside selection mode. Handle invalid or self-intersecting outlines explicitly.
-- Identify destinations inside or on the polygon boundary. Offer a configurable geographic buffer outside the polygon, with nearby candidates distinguished from primary candidates. Geographic proximity is not a driving-time estimate.
-- Provide a candidate list and synchronized map markers, individual and bulk selection, tag filtering, date-specific opening hours and default visit durations. Nearby suggestions are not automatically added.
+- Identify destinations inside or on the polygon boundary. Optionally, in a future increment, offer a configurable geographic buffer outside the polygon, with nearby candidates distinguished from primary candidates. Geographic proximity is not a driving-time estimate.
+- Provide a selected-only list and synchronized map markers, individual and bulk selection, map filtering, date-specific opening hours and default visit durations. Improve the manual destination picker separately. Nearby suggestions are not automatically added.
 - Transfer explicitly selected candidates into the route editor, preserving existing visits and avoiding accidental duplicates. Support the existing mandatory/optional and priority controls; geographic selection does not change solver constraints.
 - Review map/editor/candidate-panel layout together with this feature. Test geometry, candidate classification, selection and route transfer, and verify drawing and navigation in a real browser.
 
-Deliver in focused increments if needed: saved destination markers and individual selection; freehand selection and candidate transfer; geographic buffer and nearby suggestions. No routing-provider matrix calls are needed for geographic selection itself. Keep geometry and UI logic independently testable.
+Deliver in focused increments if needed: saved destination markers and individual selection; freehand selection and candidate transfer. Geographic buffer and nearby suggestions are deferred based on experience with lasso selection. No routing-provider matrix calls are needed for geographic selection itself. Keep geometry and UI logic independently testable.
 
 Later extensions: multiple areas, additive/subtractive selection, editable polygons, saved regions, open-line corridor selection, and routing-aware detour suggestions. These are not initial delivery requirements.
 
