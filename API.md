@@ -69,3 +69,13 @@ stops: []
 ```
 
 Times are local HH:mm, with fixed departure and a hard arrival deadline. Earlier completion is allowed. Ambiguous or nonexistent local times are rejected. Legacy time_window fields are migration inputs only, not accepted by the public API.
+
+
+## Coordinate maintenance
+
+POST /api/destinations/resolve-coordinates accepts an optional JSON body with mode: missing (default), refresh (including missing, preserving manual coordinates), or all (including manual coordinates). Drafts with locations are included. The synchronous response contains mode, total, resolved, skipped, failed and failures (destination_id and sanitized reason). Each success is committed independently; failed refreshes preserve old coordinates. Concurrent changes are skipped rather than overwritten. A second concurrent maintenance request returns HTTP 409 within the single application process. Explicit refresh bypasses cached results for existing coordinates. The request can take minutes; a disconnected client does not guarantee cancellation. Respect provider bulk usage limits; use a suitable local geocoder for large catalogs.
+
+```bash
+curl --fail-with-body -sS -X POST 'http://localhost:8000/api/destinations/resolve-coordinates' \
+  -H 'Content-Type: application/json' -d '{"mode":"missing"}' | jq .
+```
