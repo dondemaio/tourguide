@@ -96,6 +96,16 @@ function transferCandidates(ids) {
     if (count) {changed();renderEditor();}
     return count;
 }
+function togglePlannedDestination(id) {
+    if (busy || !working || !catalogMarkers.has(id)) return false;
+    const matches = working.stops.filter(visit=>visit.destination_id===id);
+    if (!matches.length) return transferCandidates([id]) === 1;
+    // Repeated visits can have different settings; remove them individually in the editor.
+    if (matches.length !== 1) return false;
+    working.stops.splice(working.stops.indexOf(matches[0]),1);
+    changed(); renderEditor();
+    return true;
+}
 function candidateIcon(id, planned) {
     return L.divIcon({className:"catalog-pin"+(planned.has(id)?" in-plan":candidateSelection.has(id)?" is-selected":""),iconSize:[18,18],iconAnchor:[9,9]});
 }
@@ -136,9 +146,12 @@ function drawCatalogMarkers() {
             popup.append(element("strong",record.name),element("div",record.location),
                 element("div","Opening hours: "+(hoursFor(record.opening_hours || [],$("plan-date").value).join(", ") || "Closed")),
                 element("div","Default visit: "+(record.default_service_minutes ?? 15)+" min"));
-            const action=element("button",plannedDestinationIds().has(record.id)?"Already in plan":candidateSelection.has(record.id)?"Deselect":"Select");
-            action.disabled=busy || !working || plannedDestinationIds().has(record.id);
-            action.onclick=()=>{toggleCandidate(record.id);marker.closePopup();};
+            const count=(working?.stops || []).filter(visit=>visit.destination_id===record.id).length;
+            const action=element("button",count ? "Remove from route" : "Add to route");
+            action.type="button";
+            action.disabled=busy || !working || count>1;
+            if(count>1) popup.append(element("div","Multiple visits — remove individual visits in the route editor."));
+            action.onclick=()=>{if(togglePlannedDestination(record.id)) marker.closePopup();};
             popup.append(action);return popup;
         });
         catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
