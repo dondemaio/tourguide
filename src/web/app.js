@@ -152,6 +152,17 @@ function drawCatalogMarkers() {
             action.disabled=busy || !working || count>1;
             if(count>1) popup.append(element("div","Multiple visits — remove individual visits in the route editor."));
             action.onclick=()=>{if(togglePlannedDestination(record.id)) marker.closePopup();};
+            if (!count) {
+                const candidate=element("button",candidateSelection.has(record.id)?"Deselect":"Select");
+                candidate.type="button";
+                candidate.disabled=busy || !working;
+                candidate.onclick=()=>{
+                    if (busy || !working || plannedDestinationIds().has(record.id)) return;
+                    toggleCandidate(record.id);
+                    candidate.textContent=candidateSelection.has(record.id)?"Deselect":"Select";
+                };
+                popup.append(candidate);
+            }
             popup.append(action);return popup;
         });
         catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
