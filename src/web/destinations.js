@@ -59,6 +59,29 @@ function iconButton(label, path, action) {
     const shape = document.createElementNS(svg.namespaceURI, "path");
     shape.setAttribute("d", path); svg.append(shape); n.append(svg); return n;
 }
+function websiteUrl(value) {
+    if (!value?.trim()) return null;
+    try {
+        const url = new URL(value.trim());
+        return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+    } catch { return null; }
+}
+function websiteCell(record) {
+    const cell = el("td");
+    const url = websiteUrl(record.website);
+    if (url) {
+        const link = el("a", "Website ↗");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = url;
+        link.setAttribute("aria-label", "Open website for " + record.name + " in a new tab");
+        cell.append(link);
+    } else {
+        cell.textContent = record.website ? "Invalid URL" : "—";
+    }
+    return cell;
+}
 function drawRecords() {
     const visible = filtered(); $("records").replaceChildren();
     for (const record of visible) {
@@ -68,12 +91,12 @@ function drawRecords() {
         actions.append(iconButton("Edit " + record.name, "M12 20h9M16 4l4 4M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-4 1z", () => openEditor(record)),
             iconButton("Delete " + record.name, "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7", () => remove(record)));
         for (const control of actions.children) control.disabled = busy;
-        row.append(name,el("td",record.location || "Not specified"),el("td",(record.tags || []).join(", ")),actions); $("records").append(row);
+        row.append(name,el("td",record.location || "Not specified"),websiteCell(record),el("td",(record.tags || []).join(", ")),actions); $("records").append(row);
     }
     $("count").textContent = loaded ? visible.length + " of " + records.length + " destinations" : "Catalog not loaded";
     if (!visible.length) {
         const row = el("tr"), cell = el("td", !loaded ? "Load the catalog using Refresh." : records.length ? "No matching destinations." : "No destinations yet.");
-        cell.colSpan = 4; row.append(cell); $("records").append(row);
+        cell.colSpan = 5; row.append(cell); $("records").append(row);
     }
 }
 async function refresh() {
