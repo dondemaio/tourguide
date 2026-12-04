@@ -136,8 +136,7 @@ class Application:
             self.coordinate_maintenance_lock.release()
 
     def preview_coordinates(self, location):
-        location = location.strip()
-        if not location:
+        if not location.strip():
             raise ValueError("Location is required")
         point = parse_coordinates(location)
         matched = None
