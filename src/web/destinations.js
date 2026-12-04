@@ -133,9 +133,10 @@ function displayDate(value) {
     return value ? value.split("-").reverse().join("/") : "";
 }
 function parseDisplayDate(value) {
-    const match=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
+    const match=/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(value.trim());
     if(!match || match[3]==="0000") return "";
-    const iso=match[3]+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
+    const year=match[3].length===2?"20"+match[3]:match[3];
+    const iso=year+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
     const date=new Date(iso+"T00:00:00Z");
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===iso ? iso : "";
 }
