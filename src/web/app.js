@@ -109,17 +109,28 @@ function togglePlannedDestination(id) {
 function candidateIcon(id, planned) {
     return L.divIcon({className:"catalog-pin"+(planned.has(id)?" in-plan":candidateSelection.has(id)?" is-selected":""),iconSize:[18,18],iconAnchor:[9,9]});
 }
+function syncCatalogPopup(record, controls) {
+    const count=(working?.stops || []).filter(visit=>visit.destination_id===record.id).length;
+    controls.hours.textContent="Opening hours: "+(hoursFor(record.opening_hours || [],$("plan-date").value).join(", ") || "Closed");
+    controls.candidate.hidden=count>0;
+    controls.candidate.textContent=candidateSelection.has(record.id)?"Deselect":"Select";
+    controls.candidate.disabled=busy || !working || count>0;
+    controls.action.textContent=count?"Remove from route":"Add to route";
+    controls.action.disabled=busy || !working || count>1;
+    controls.warning.hidden=count<=1;
+}
 function updateCandidates() {
     const planned = plannedDestinationIds();
     for (const id of candidateSelection) if (planned.has(id) || !catalogMarkers.has(id)) candidateSelection.delete(id);
     for (const [id, marker] of catalogMarkers) {
         const state = planned.has(id) ? "planned" : candidateSelection.has(id) ? "selected" : "available";
         if (marker.candidateState !== state) {marker.setIcon(candidateIcon(id,planned));marker.candidateState=state;}
+        if (marker.isPopupOpen()) marker.refreshCatalogPopup?.();
     }
     const unresolved = catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
     $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected. Gray: available · Gold: selected · Teal: in plan.";
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
-    $("clear-selection").disabled = !candidateSelection.size;
+    $("clear-selection").disabled = busy || !candidateSelection.size;
     $("fit-catalog").disabled = !catalogMarkers.size;
 }
 function toggleCandidate(id) {
@@ -143,27 +154,18 @@ function drawCatalogMarkers() {
         marker.bindTooltip(element("span",record.name));
         marker.bindPopup(()=>{
             const popup=element("div","");popup.className="catalog-popup";
-            popup.append(element("strong",record.name),element("div",record.location),
-                element("div","Opening hours: "+(hoursFor(record.opening_hours || [],$("plan-date").value).join(", ") || "Closed")),
-                element("div","Default visit: "+(record.default_service_minutes ?? 15)+" min"));
-            const count=(working?.stops || []).filter(visit=>visit.destination_id===record.id).length;
-            const action=element("button",count ? "Remove from route" : "Add to route");
-            action.type="button";
-            action.disabled=busy || !working || count>1;
-            if(count>1) popup.append(element("div","Multiple visits — remove individual visits in the route editor."));
+            const hours=element("div","");
+            const warning=element("div","Multiple visits — remove individual visits in the route editor.");
+            const candidate=element("button","");
+            const action=element("button","");
+            candidate.type=action.type="button";
+            candidate.onclick=()=>toggleCandidate(record.id);
             action.onclick=()=>{if(togglePlannedDestination(record.id)) marker.closePopup();};
-            if (!count) {
-                const candidate=element("button",candidateSelection.has(record.id)?"Deselect":"Select");
-                candidate.type="button";
-                candidate.disabled=busy || !working;
-                candidate.onclick=()=>{
-                    if (busy || !working || plannedDestinationIds().has(record.id)) return;
-                    toggleCandidate(record.id);
-                    candidate.textContent=candidateSelection.has(record.id)?"Deselect":"Select";
-                };
-                popup.append(candidate);
-            }
-            popup.append(action);return popup;
+            popup.append(element("strong",record.name),element("div",record.location),hours,
+                element("div","Default visit: "+(record.default_service_minutes ?? 15)+" min"),warning,candidate,action);
+            marker.refreshCatalogPopup=()=>syncCatalogPopup(record,{hours,warning,candidate,action});
+            marker.refreshCatalogPopup();
+            return popup;
         });
         catalogMarkers.set(record.id,marker);catalogLayer.addLayer(marker);
     }
@@ -269,6 +271,7 @@ function status(message, error = false) {
 async function calculate() {
     if (busy || !working) return;
     busy = true;
+    if (catalogLayer) updateCandidates();
     clearTimeout(validationTimer); ++validationRevision;
     const controls = [$("save-plan"), ...$("editor").querySelectorAll("input,select,button,textarea")];
     const states = controls.map(n=>n.disabled);
@@ -504,7 +507,7 @@ function renderEditor() {
     });
     $("delete-plan").disabled = !active;
     $("duplicate-plan").disabled = !working;
-    if (catalogLayer) {map.closePopup();updateCandidates();}
+    if (catalogLayer) updateCandidates();
 }
 function validClockTimestamp(value) {
     return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value);
@@ -579,6 +582,7 @@ function editorError(error) { if(error.issues?.length) showIssues(error.issues);
 async function mutate(action) {
     if (busy || !working) return;
     busy = true;
+    if (catalogLayer) updateCandidates();
     clearTimeout(validationTimer); ++validationRevision;
     const buttons = [$("save-plan"), ...$("editor").querySelectorAll("button, input, select, textarea")];
     const states = buttons.map(b => b.disabled);
@@ -590,7 +594,7 @@ async function mutate(action) {
 function changeDate() {
     if (!working || busy) return;
     const day=$("plan-date").value;
-    if(!day) {showWeekday();changed();return;}
+    if(!day) {showWeekday();changed();if(catalogLayer) updateCandidates();return;}
     const old=working.date;
     for(const visit of working.stops) if(visit.opening_hours !== undefined) visit.opening_hours=[{date:day,times:hoursFor(visit.opening_hours,old)}];
     working.date=day;
@@ -635,7 +639,7 @@ $("show-catalog").onchange=()=>{
     else map.removeLayer(catalogLayer);
 };
 $("fit-catalog").onclick=fitCatalog;
-$("clear-selection").onclick=()=>{candidateSelection.clear();updateCandidates();};
+$("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();updateCandidates();};
 $("add-selected").onclick=()=>{if(busy || !working)return;transferCandidates([...candidateSelection]);candidateSelection.clear();updateCandidates();};
 initializeMap();
 $("calculate").addEventListener("click", calculate);
