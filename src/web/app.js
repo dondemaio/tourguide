@@ -69,7 +69,9 @@ function initializeMap() {
     layer = L.featureGroup().addTo(map);
     markers = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius: 45, spiderfyOnMaxZoom: true, showCoverageOnHover: false}) : L.featureGroup();
     markers.addTo(map);
-    catalogLayer = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius:35,showCoverageOnHover:false}) : L.featureGroup();
+    // Keep planning markers clickable above calculated route markers, below popups.
+    map.createPane("catalogMarkers").style.zIndex=625;
+    catalogLayer = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius:35,showCoverageOnHover:false,clusterPane:"catalogMarkers",iconCreateFunction:catalogClusterIcon}) : L.featureGroup();
     catalogLayer.addTo(map);
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
@@ -86,9 +88,10 @@ function plannedDestinationIds() {
 function transferCandidates(ids) {
     if (busy || !working) return 0;
     const existing = plannedDestinationIds();
+    const records=new Map(catalog.map(record=>[record.id,record]));
     let count = 0;
     for (const id of ids) {
-        const record = catalog.find(d=>d.id===id);
+        const record = records.get(id);
         if (!record || record.draft || !record.location || existing.has(id)) continue;
         working.stops.push({destination_id:id,service_minutes:record.default_service_minutes ?? 15});
         existing.add(id); count++;
@@ -106,6 +109,20 @@ function togglePlannedDestination(id) {
     changed(); renderEditor();
     return true;
 }
+function catalogClusterCounts(markers) {
+    const counts={available:0,selected:0,planned:0};
+    for (const marker of markers) counts[marker.candidateState || "available"]++;
+    return counts;
+}
+function catalogClusterIcon(cluster) {
+    const counts=catalogClusterCounts(cluster.getAllChildMarkers());
+    const total=cluster.getChildCount();
+    const selectedEnd=100*counts.selected/total;
+    const plannedEnd=100*(counts.selected+counts.planned)/total;
+    const label=total+" destinations: "+counts.available+" available, "+counts.selected+" selected, "+counts.planned+" in route";
+    return L.divIcon({className:"catalog-cluster",iconSize:[38,38],html:
+        '<div class="catalog-cluster-ring" title="'+label+'" aria-label="'+label+'" style="background:conic-gradient(#f4b942 0% '+selectedEnd+'%,#176b69 '+selectedEnd+'% '+plannedEnd+'%,#64748b '+plannedEnd+'% 100%)"><span>'+total+'</span></div>'});
+}
 function candidateIcon(id, planned) {
     return L.divIcon({className:"catalog-pin"+(planned.has(id)?" in-plan":candidateSelection.has(id)?" is-selected":""),iconSize:[18,18],iconAnchor:[9,9]});
 }
@@ -122,13 +139,17 @@ function syncCatalogPopup(record, controls) {
 function updateCandidates() {
     const planned = plannedDestinationIds();
     for (const id of candidateSelection) if (planned.has(id) || !catalogMarkers.has(id)) candidateSelection.delete(id);
+    const changedMarkers=[];
+    let mappedPlanned=0;
     for (const [id, marker] of catalogMarkers) {
         const state = planned.has(id) ? "planned" : candidateSelection.has(id) ? "selected" : "available";
-        if (marker.candidateState !== state) {marker.setIcon(candidateIcon(id,planned));marker.candidateState=state;}
+        if (state==="planned") mappedPlanned++;
+        if (marker.candidateState !== state) {marker.candidateState=state;marker.setIcon(candidateIcon(id,planned));changedMarkers.push(marker);}
         if (marker.isPopupOpen()) marker.refreshCatalogPopup?.();
     }
+    if (changedMarkers.length) catalogLayer?.refreshClusters?.(changedMarkers);
     const unresolved = catalog.filter(d=>!d.draft && d.location && !destinationPoint(d)).length;
-    $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected. Gray: available · Gold: selected · Teal: in plan.";
+    $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected · "+planned.size+" in route ("+mappedPlanned+" mapped). Gray: available · Gold: selected · Teal: in route. Cluster rings show the same proportions.";
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
     $("clear-selection").disabled = busy || !candidateSelection.size;
     $("fit-catalog").disabled = !catalogMarkers.size;
@@ -150,7 +171,8 @@ function drawCatalogMarkers() {
     for (const record of catalog) {
         const point=destinationPoint(record);
         if (!point) continue;
-        const marker=L.marker(point,{icon:candidateIcon(record.id,planned),title:record.name,alt:record.name});
+        const marker=L.marker(point,{pane:"catalogMarkers",icon:candidateIcon(record.id,planned),title:record.name,alt:record.name});
+        marker.candidateState=planned.has(record.id)?"planned":candidateSelection.has(record.id)?"selected":"available";
         marker.bindTooltip(element("span",record.name));
         marker.bindPopup(()=>{
             const popup=element("div","");popup.className="catalog-popup";
