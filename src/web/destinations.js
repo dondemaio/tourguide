@@ -70,7 +70,8 @@ function websiteCell(record) {
     const cell = el("td");
     const url = websiteUrl(record.website);
     if (url) {
-        const link = el("a", "Website ↗");
+        const link = el("a", record.website.trim());
+        link.className = "website-link";
         link.href = url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
