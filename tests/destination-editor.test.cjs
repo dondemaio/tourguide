@@ -24,3 +24,10 @@ test("strict day/month/year dates round trip and reject impossible dates",()=>{
     assert.equal(vm.runInContext('parseDisplayDate("29/02/2024")',context),"2024-02-29");
     for(const value of ["31/02/2026","29/02/2026","2026-12-24","12/24/2026"]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),"");
 });
+
+test("single digit day and month are accepted and normalized",()=>{
+    for(const value of ["1/2/2027","01/2/2027","1/02/2027","01/02/2027"]) {
+        assert.equal(vm.runInContext("displayDate(parseDisplayDate("+JSON.stringify(value)+"))",context),"01/02/2027");
+    }
+    assert.equal(vm.runInContext('parseDisplayDate("0/2/2027")',context),"");
+});
