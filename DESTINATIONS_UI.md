@@ -9,3 +9,5 @@ QA: verify initial catalog loading, including HTTP access from another device; s
 The editor replaces the catalog in the same page, retains navigation, and uses responsive columns and a sticky save/error footer. Verify search and scroll restoration on return.
 
 Specific date exceptions accept an optional inclusive end date (`end_date`). Empty intervals close the entire period; nonempty intervals replace regular and recurring hours on every covered date. Overlapping specific exceptions are rejected, including single dates inside ranges. Existing single-date exceptions remain valid.
+
+Date inputs display dd/mm/yyyy and support native calendar selection or manual shortcuts: DDMMYY, DDMMYYYY, or day/month/year separated by slashes, spaces, dots or hyphens. Separated day/month may be single digits; two-digit years map to 2000–2099. Normalize on blur or Enter.
