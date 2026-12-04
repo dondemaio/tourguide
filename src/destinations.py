@@ -1,6 +1,7 @@
 from copy import deepcopy
 from pathlib import Path
 from typing import Protocol
+from threading import RLock
 import os
 import re
 import tempfile
@@ -137,10 +138,11 @@ class DestinationRepository(Protocol):
 
 
 class YamlDestinationRepository:
-    """Single-user storage; concurrent writers are not supported."""
+    """Serialize read-modify-write operations within a repository instance."""
 
     def __init__(self, path):
         self.path = Path(path)
+        self._lock = RLock()
 
     def list(self):
         if not self.path.exists():
@@ -160,45 +162,49 @@ class YamlDestinationRepository:
         raise ValueError(f"Unknown destination: {destination_id}")
 
     def add(self, record):
-        record = validate_destination(record)
-        validate_completeness(record)
-        records = self.list()
-        if any(existing["id"] == record["id"] for existing in records):
-            raise ValueError(f"Destination already exists: {record['id']}")
-        require_unique_name(record, records)
-        records.append(record)
-        self._write(records)
+        with self._lock:
+            record = validate_destination(record)
+            validate_completeness(record)
+            records = self.list()
+            if any(existing["id"] == record["id"] for existing in records):
+                raise ValueError(f"Destination already exists: {record['id']}")
+            require_unique_name(record, records)
+            records.append(record)
+            self._write(records)
 
     def replace(self, destination_id, record):
-        record = replacement_record(self.get(destination_id), record)
-        validate_completeness(record)
-        if record["id"] != destination_id:
-            raise ValueError("Destination ID cannot change")
-        records = self.list()
-        for index, existing in enumerate(records):
-            if existing["id"] == destination_id:
-                require_unique_name(record, records)
-                records[index] = record
-                self._write(records)
-                return
-        raise ValueError(f"Unknown destination: {destination_id}")
+        with self._lock:
+            record = replacement_record(self.get(destination_id), record)
+            validate_completeness(record)
+            if record["id"] != destination_id:
+                raise ValueError("Destination ID cannot change")
+            records = self.list()
+            for index, existing in enumerate(records):
+                if existing["id"] == destination_id:
+                    require_unique_name(record, records)
+                    records[index] = record
+                    self._write(records)
+                    return
+            raise ValueError(f"Unknown destination: {destination_id}")
 
     def store_coordinates(self, destination_id, coordinates, expected=None):
-        records = self.list()
-        for record in records:
-            if record["id"] == destination_id and record.get("location") == coordinates["location"] and record.get("coordinates") == expected:
-                validate_coordinates(coordinates, record["location"])
-                record["coordinates"] = coordinates
-                self._write(records)
-                return True
-        return False
+        with self._lock:
+            records = self.list()
+            for record in records:
+                if record["id"] == destination_id and record.get("location") == coordinates["location"] and record.get("coordinates") == expected:
+                    validate_coordinates(coordinates, record["location"])
+                    record["coordinates"] = coordinates
+                    self._write(records)
+                    return True
+            return False
 
     def delete(self, destination_id):
-        records = self.list()
-        remaining = [record for record in records if record["id"] != destination_id]
-        if len(remaining) == len(records):
-            raise ValueError(f"Unknown destination: {destination_id}")
-        self._write(remaining)
+        with self._lock:
+            records = self.list()
+            remaining = [record for record in records if record["id"] != destination_id]
+            if len(remaining) == len(records):
+                raise ValueError(f"Unknown destination: {destination_id}")
+            self._write(remaining)
 
     def _write(self, records):
         self.path.parent.mkdir(parents=True, exist_ok=True)
