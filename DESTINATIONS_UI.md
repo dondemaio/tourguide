@@ -7,3 +7,5 @@ Import/export UI is postponed; existing REST endpoints remain available. No new 
 QA: verify initial catalog loading, including HTTP access from another device; search, create/edit/delete a disposable record, verify metadata and opening hours persist, check Escape/Cancel and reload persistence. Verify error reporting and Refresh after a failed list request.
 
 The editor replaces the catalog in the same page, retains navigation, and uses responsive columns and a sticky save/error footer. Verify search and scroll restoration on return.
+
+Specific date exceptions accept an optional inclusive end date (`end_date`). Empty intervals close the entire period; nonempty intervals replace regular and recurring hours on every covered date. Overlapping specific exceptions are rejected, including single dates inside ranges. Existing single-date exceptions remain valid.
