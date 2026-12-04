@@ -39,6 +39,8 @@ def test_maintenance(application, mode, count):
         assert report["failed"] == 1
         assert report["skipped"] == 4 - count
         assert report["failures"][0]["destination_id"] == "bad"
+        assert report["failures"][0]["name"] == "bad"
+        assert report["failures"][0]["location"] == "bad"
         assert "Private" not in str(report)
         assert application.repository.get("missing")["coordinates"]["longitude"] == 9
         assert application.repository.get("manual")["coordinates"]["longitude"] == (9 if mode == "all" else 8)
