@@ -1,6 +1,7 @@
 from copy import deepcopy
 from pathlib import Path
 from typing import Protocol
+from threading import RLock
 import os
 import re
 import tempfile
@@ -28,6 +29,33 @@ def normalize_metadata(value):
     raise ValueError("Provenance must contain JSON-compatible values")
 
 
+def validate_coordinates(value, location):
+    if not isinstance(value, dict) or set(value) != {"latitude", "longitude", "location", "source"}:
+        raise ValueError("Coordinates require latitude, longitude, location and source")
+    if not location or value["location"] != location:
+        raise ValueError("Coordinates must match the destination location")
+    for key, limit in (("latitude", 90), ("longitude", 180)):
+        number = value[key]
+        if type(number) not in (int, float) or not -limit <= number <= limit:
+            raise ValueError(f"Invalid coordinate {key}")
+    if not isinstance(value["source"], str) or not value["source"].strip():
+        raise ValueError("Coordinates require a source")
+
+
+def replacement_record(previous, record):
+    if not isinstance(record, dict):
+        raise ValueError("Destination must be a mapping")
+    record = deepcopy(record)
+    if "coordinates" not in record and previous.get("location") == record.get("location"):
+        if "coordinates" in previous:
+            record["coordinates"] = previous["coordinates"]
+    elif record.get("coordinates") is None:
+        record.pop("coordinates", None)
+    elif previous.get("location") != record.get("location") and record.get("coordinates") == previous.get("coordinates"):
+        record.pop("coordinates", None)
+    return validate_destination(record)
+
+
 def validate_destination(record):
     if not isinstance(record, dict):
         raise ValueError("Destination must be a mapping")
@@ -41,7 +69,7 @@ def validate_destination(record):
             raise ValueError(f"Invalid destination {key}")
     if "opening_hours" in record:
         opening_hours_to_time_windows(record["opening_hours"], date(2026, 1, 1))
-    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance", "draft", "notes", "default_service_minutes"}:
+    if set(record) - {"id", "name", "location", "website", "opening_hours", "provider_ids", "tags", "provenance", "draft", "notes", "default_service_minutes", "coordinates"}:
         raise ValueError("Unknown destination fields")
     if "provider_ids" in record and (not isinstance(record["provider_ids"], dict)
             or any(not isinstance(k, str) or not isinstance(v, str)
@@ -65,6 +93,8 @@ def validate_destination(record):
         minutes = record["default_service_minutes"]
         if type(minutes) not in (int, float) or not 0 <= minutes <= 1440:
             raise ValueError("Default visit duration must be between 0 and 1440 minutes")
+    if "coordinates" in record:
+        validate_coordinates(record["coordinates"], record.get("location"))
     normalized = deepcopy(record)
     if "provenance" in normalized:
         try:
@@ -104,13 +134,15 @@ class DestinationRepository(Protocol):
     def add(self, record: dict) -> None: ...
     def replace(self, destination_id: str, record: dict) -> None: ...
     def delete(self, destination_id: str) -> None: ...
+    def store_coordinates(self, destination_id: str, coordinates: dict, expected=None) -> bool: ...
 
 
 class YamlDestinationRepository:
-    """Single-user storage; concurrent writers are not supported."""
+    """Serialize read-modify-write operations within a repository instance."""
 
     def __init__(self, path):
         self.path = Path(path)
+        self._lock = RLock()
 
     def list(self):
         if not self.path.exists():
@@ -130,35 +162,49 @@ class YamlDestinationRepository:
         raise ValueError(f"Unknown destination: {destination_id}")
 
     def add(self, record):
-        record = validate_destination(record)
-        validate_completeness(record)
-        records = self.list()
-        if any(existing["id"] == record["id"] for existing in records):
-            raise ValueError(f"Destination already exists: {record['id']}")
-        require_unique_name(record, records)
-        records.append(record)
-        self._write(records)
+        with self._lock:
+            record = validate_destination(record)
+            validate_completeness(record)
+            records = self.list()
+            if any(existing["id"] == record["id"] for existing in records):
+                raise ValueError(f"Destination already exists: {record['id']}")
+            require_unique_name(record, records)
+            records.append(record)
+            self._write(records)
 
     def replace(self, destination_id, record):
-        record = validate_destination(record)
-        validate_completeness(record)
-        if record["id"] != destination_id:
-            raise ValueError("Destination ID cannot change")
-        records = self.list()
-        for index, existing in enumerate(records):
-            if existing["id"] == destination_id:
-                require_unique_name(record, records)
-                records[index] = record
-                self._write(records)
-                return
-        raise ValueError(f"Unknown destination: {destination_id}")
+        with self._lock:
+            record = replacement_record(self.get(destination_id), record)
+            validate_completeness(record)
+            if record["id"] != destination_id:
+                raise ValueError("Destination ID cannot change")
+            records = self.list()
+            for index, existing in enumerate(records):
+                if existing["id"] == destination_id:
+                    require_unique_name(record, records)
+                    records[index] = record
+                    self._write(records)
+                    return
+            raise ValueError(f"Unknown destination: {destination_id}")
+
+    def store_coordinates(self, destination_id, coordinates, expected=None):
+        with self._lock:
+            records = self.list()
+            for record in records:
+                if record["id"] == destination_id and record.get("location") == coordinates["location"] and record.get("coordinates") == expected:
+                    validate_coordinates(coordinates, record["location"])
+                    record["coordinates"] = coordinates
+                    self._write(records)
+                    return True
+            return False
 
     def delete(self, destination_id):
-        records = self.list()
-        remaining = [record for record in records if record["id"] != destination_id]
-        if len(remaining) == len(records):
-            raise ValueError(f"Unknown destination: {destination_id}")
-        self._write(remaining)
+        with self._lock:
+            records = self.list()
+            remaining = [record for record in records if record["id"] != destination_id]
+            if len(remaining) == len(records):
+                raise ValueError(f"Unknown destination: {destination_id}")
+            self._write(remaining)
 
     def _write(self, records):
         self.path.parent.mkdir(parents=True, exist_ok=True)

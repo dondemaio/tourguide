@@ -6,7 +6,8 @@ from backends.factory import create_geocoder, create_cost_provider, create_route
 from destinations import resolve_plan
 from planning import prepare_plan, DEFAULT_PRIORITY, priority_penalty
 from solver import solve_vrptw
-from provider_cache import ProviderCache, geocode_locations, travel_matrix
+from provider_cache import ProviderCache, travel_matrix
+from coordinate_resolution import resolve_locations
 
 
 def build_result(nodes, locations, resolved_locations, solution, base_ts, timezone):
@@ -62,7 +63,7 @@ def calculate_route(plan, repository, config):
     geocoder = create_geocoder(config.get("geocoder", {}))
     settings = config.get("cache", {})
     cache = ProviderCache(settings.get("path", "cache/providers.sqlite3")) if settings.get("enabled", False) else None
-    resolved_locations = geocode_locations(geocoder, locations, config, cache)
+    resolved_locations = resolve_locations(nodes, repository, geocoder, config, cache)
     if len(resolved_locations) != len(locations) or any(not isinstance(v, str) or not v.strip() for v in resolved_locations):
         raise ValueError("Geocoder returned invalid locations")
     provider = create_cost_provider(config)

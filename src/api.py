@@ -29,6 +29,10 @@ class SavedPlanRequest(StrictModel):
     plan: Plan
 
 
+class CoordinateMaintenanceRequest(StrictModel):
+    mode: Literal['missing', 'refresh', 'all'] = 'missing'
+
+
 class ImportRequest(StrictModel):
     content: str = Field(max_length=2_000_000)
     format: Literal["yaml", "csv"]
@@ -146,6 +150,17 @@ def create_app(application=None):
             return service(request).get_destination(key)
         except ValueError as exc:
             raise HTTPException(404, "Destination not found") from exc
+
+    @app.post("/api/destinations/resolve-coordinates")
+    def resolve_catalog_coordinates(request: Request, body: CoordinateMaintenanceRequest = CoordinateMaintenanceRequest()):
+        report = service(request).resolve_catalog_coordinates(body.mode)
+        if report is None:
+            raise HTTPException(409, "Coordinate maintenance already running")
+        return report
+
+    @app.post("/api/destinations/{key}/resolve-coordinates")
+    def resolve_coordinates(key: str, request: Request):
+        return service(request).resolve_destination_coordinates(key)
 
     @app.post("/api/destinations", status_code=201)
     def add(record: dict, request: Request):

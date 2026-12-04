@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from catalog_migrations import migrate
-from destinations import validate_destination, validate_completeness, destination_name_key
+from destinations import validate_destination, validate_completeness, destination_name_key, replacement_record, validate_coordinates
 
 
 class SqliteDestinationRepository:
@@ -80,16 +80,30 @@ class SqliteDestinationRepository:
             self._insert(db, record)
 
     def replace(self, destination_id, record):
-        record = validate_destination(record)
-        validate_completeness(record)
-        if record["id"] != destination_id:
+        if not isinstance(record, dict) or record.get("id") != destination_id:
             raise ValueError("Destination ID cannot change")
         with self._transaction(write=True) as db:
-            row = db.execute("SELECT rowid FROM destinations WHERE id=?", (destination_id,)).fetchone()
+            row = db.execute("SELECT * FROM destinations WHERE id=?", (destination_id,)).fetchone()
             if row is None:
                 raise ValueError(f"Unknown destination: {destination_id}")
+            record = replacement_record(self._decode(db, row), record)
+            validate_completeness(record)
             db.execute("DELETE FROM opening_hours WHERE destination_id=?", (destination_id,))
             self._insert(db, record, replace=True)
+
+    def store_coordinates(self, destination_id, coordinates, expected=None):
+        with self._transaction(write=True) as db:
+            row = db.execute("SELECT * FROM destinations WHERE id=?", (destination_id,)).fetchone()
+            if row is None or row["location"] != coordinates["location"]:
+                return False
+            metadata = json.loads(row["metadata"])
+            if metadata.get("coordinates") != expected:
+                return False
+            validate_coordinates(coordinates, row["location"])
+            metadata["coordinates"] = coordinates
+            db.execute("UPDATE destinations SET metadata=? WHERE id=?",
+                       (json.dumps(metadata, allow_nan=False), destination_id))
+            return True
 
     def delete(self, destination_id):
         with self._transaction(write=True) as db:

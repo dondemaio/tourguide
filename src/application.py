@@ -1,6 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
-from threading import RLock
+from threading import RLock, Lock
 
 import yaml
 
@@ -9,6 +9,9 @@ from destinations import YamlDestinationRepository
 from saved_plans import SavedPlans
 from sqlite_destinations import SqliteDestinationRepository
 from route_service import calculate_route, render_route
+from coordinate_resolution import resolve_locations, parse_coordinates
+from backends.factory import create_geocoder
+from provider_cache import ProviderCache, geocode_locations
 from requests.exceptions import RequestException
 
 
@@ -21,6 +24,7 @@ class Application:
         self.plan_path = Path(plan_path)
         self.plans = SavedPlans(repository) if isinstance(repository, SqliteDestinationRepository) else None
         self.lock = RLock()
+        self.coordinate_maintenance_lock = Lock()
 
     @classmethod
     def from_files(cls, config_path, destinations_path, plan_path, database_path=None):
@@ -64,6 +68,72 @@ class Application:
 
     def get_destination(self, key):
         return self.repository.get(key)
+
+    def resolve_destination_coordinates(self, key):
+        with self.lock:
+            record = self.repository.get(key)
+            if not record.get("location"):
+                raise ValueError("Destination has no location")
+            settings = self.config.get("cache", {})
+            cache = ProviderCache(settings.get("path", "cache/providers.sqlite3")) if settings.get("enabled", False) else None
+            geocoder = create_geocoder(self.config.get("geocoder", {}))
+            resolve_locations([{**record, "visit_index": 0}], self.repository, geocoder, self.config, cache)
+            result = self.repository.get(key)
+            if "coordinates" not in result:
+                raise ValueError("Destination coordinates could not be resolved")
+            return result
+
+    def resolve_catalog_coordinates(self, mode="missing"):
+        if mode not in ("missing", "refresh", "all"):
+            raise ValueError("Invalid coordinate maintenance mode")
+        if not self.coordinate_maintenance_lock.acquire(blocking=False):
+            return None
+        try:
+            records = self.repository.list()
+            report = {"mode": mode, "total": len(records), "resolved": 0,
+                      "skipped": 0, "failed": 0, "failures": []}
+            geocoder = create_geocoder(self.config.get("geocoder", {}))
+            settings = self.config.get("cache", {})
+            cache = ProviderCache(settings.get("path", "cache/providers.sqlite3")) if settings.get("enabled", False) else None
+            resolved = {}
+            for record in records:
+                location = record.get("location")
+                previous = record.get("coordinates")
+                if not location or (previous and (mode == "missing" or
+                        (mode == "refresh" and previous["source"] == "manual"))):
+                    report["skipped"] += 1
+                    continue
+                try:
+                    point = parse_coordinates(location)
+                    source = "location"
+                    if point is None:
+                        source = self.config.get("geocoder", {}).get("backend", "geocoder")
+                        # Explicit refresh must not reuse a cached provider result.
+                        key = (location, previous is not None)
+                        if key not in resolved:
+                            values = geocode_locations(geocoder, [location], self.config,
+                                                       None if previous else cache)
+                            if len(values) != 1 or parse_coordinates(values[0]) is None:
+                                raise ValueError("Invalid coordinates")
+                            resolved[key] = parse_coordinates(values[0])
+                        point = resolved[key]
+                    lon, lat = point
+                    with self.lock:
+                        stored = self.repository.store_coordinates(record["id"], {
+                            "longitude": lon, "latitude": lat, "location": location, "source": source
+                        }, expected=previous)
+                    if not stored:
+                        report["skipped"] += 1
+                    else:
+                        report["resolved"] += 1
+                except (RequestException, RuntimeError, ValueError, TypeError, KeyError) as exc:
+                    report["failed"] += 1
+                    report["failures"].append({"destination_id": record["id"],
+                                               "name": record["name"], "location": location,
+                                               "reason": "Coordinate resolution failed (" + type(exc).__name__ + ")"})
+            return report
+        finally:
+            self.coordinate_maintenance_lock.release()
 
     def add_destination(self, record):
         with self.lock:
