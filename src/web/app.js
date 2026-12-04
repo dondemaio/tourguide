@@ -199,7 +199,11 @@ function renderCandidates() {
         const actions=element("td","");
         const add=element("button","Add");add.type="button";add.disabled=busy||!working;add.onclick=()=>togglePlannedDestination(record.id);
         const remove=element("button","Deselect");remove.type="button";remove.disabled=busy||!working;remove.onclick=()=>toggleCandidate(record.id);
-        actions.append(add,remove);
+        add.className="candidate-add";remove.className="candidate-deselect";
+        add.setAttribute("aria-label","Add "+record.name+" to route");
+        remove.setAttribute("aria-label","Deselect "+record.name);
+        const buttons=element("div","");buttons.className="candidate-actions";buttons.append(add,remove);
+        actions.append(buttons);
         row.append(label,element("td",day?(hoursFor(record.opening_hours||[],day).join(", ")||"Closed"):"Select date"),element("td",String(record.default_service_minutes??15)),actions);
         body.append(row);
     }
