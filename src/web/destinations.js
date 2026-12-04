@@ -157,7 +157,9 @@ function displayDate(value) {
     return value ? value.split("-").reverse().join("/") : "";
 }
 function parseDisplayDate(value) {
-    const match=/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(value.trim());
+    const raw=value.trim();
+    const match=/^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(raw)
+        || /^(\d{1,2})(?:\s*[/.\-]\s*|\s+)(\d{1,2})(?:\s*[/.\-]\s*|\s+)(\d{2}|\d{4})$/.exec(raw);
     if(!match || match[3]==="0000") return "";
     const year=match[3].length===2?"20"+match[3]:match[3];
     const iso=year+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
@@ -167,8 +169,7 @@ function parseDisplayDate(value) {
 function dateField(value, end=false) {
     const control=input("text",displayDate(value));
     control.placeholder="dd/mm/yyyy";
-    control.title="Date (dd/mm/yyyy)";
-    control.maxLength=10;
+    control.title="Date: dd/mm/yyyy, e.g. 241226 or 24 12 26";
     control.className="exception-date"+(end?" exception-end-date":"");
     const wrapper=el("span");
     wrapper.className="formatted-date";
@@ -267,7 +268,7 @@ function collectHours() {
         else if(row.dataset.kind==="recurring")rule={days:[row.querySelector(".exception-day").value],week_of_month:Number(row.querySelector(".exception-week").value),times};
         else {rule={date:parseDisplayDate(row.querySelector(".exception-date").value),times};const rawEnd=row.querySelector(".exception-end-date").value.trim();const end=parseDisplayDate(rawEnd);
             if(end)rule.end_date=end;
-            if(!rule.date || (rawEnd && !end)){error=true;message.append(el("span","Enter valid dates in dd/mm/yyyy format."));}
+            if(!rule.date || (rawEnd && !end)){error=true;message.append(el("span","Enter valid dates (e.g. 24/12/2026, 241226 or 24 12 26)."));}
             else if(end && end<rule.date){error=true;message.append(el("span","End date precedes start date."));}
             else {
                 const last=end||rule.date;
