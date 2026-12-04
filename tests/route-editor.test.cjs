@@ -174,3 +174,24 @@ test("direct map editing adds and removes a single visit without touching repeat
     assert.equal(run('togglePlannedDestination("a")'),false);
     run('busy=false; catalogMarkers.clear()');
 });
+
+test("manual candidate selection is separate from planned visits", () => {
+    setup();
+    run(`busy=false; candidateSelection.clear(); catalogMarkers.clear();
+        catalogMarkers.set("a",{}); catalogMarkers.set("b",{});
+        globalThis.originalUpdateCandidates=updateCandidates;
+        updateCandidates=()=>{};`);
+    try {
+        run('toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),true);
+        assert.equal(run('working.stops.length'),0);
+        run('toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),false);
+        run('working.stops=[{destination_id:"b"}]; toggleCandidate("b")');
+        assert.equal(run('candidateSelection.has("b")'),false);
+        run('busy=true; toggleCandidate("a")');
+        assert.equal(run('candidateSelection.has("a")'),false);
+    } finally {
+        run('busy=false; candidateSelection.clear(); catalogMarkers.clear(); updateCandidates=originalUpdateCandidates');
+    }
+});
