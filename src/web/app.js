@@ -135,7 +135,7 @@ function initializeLasso() {
             const planned=plannedDestinationIds();
             for(const record of catalog) {
                 const location=destinationPoint(record);
-                if(!location || planned.has(record.id)) continue;
+                if(!location || planned.has(record.id) || !matchesMapFilters(record,planned)) continue;
                 const projected=map.latLngToContainerPoint(location);
                 if(LassoGeometry.contains(polygon,projected)) {candidateSelection.add(record.id);count++;}
             }
@@ -152,10 +152,27 @@ function initializeLasso() {
     container.addEventListener("lostpointercapture",cancel,true);
     document.addEventListener("keydown",e=>{if(lassoMode && e.key==="Escape"){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}});
 }
-function candidateRows() {
+function matchesMapFilters(record,planned) {
+    const query=$("map-search").value.trim().toLowerCase();
     const tag=$("candidate-tag").value;
-    const planned=plannedDestinationIds();
-    return catalog.filter(record=>catalogMarkers.has(record.id) && !planned.has(record.id) && (!tag || (record.tags||[]).includes(tag)));
+    const day=$("plan-date").value;
+    return (!query || (record.name+" "+record.location).toLowerCase().includes(query)) &&
+        (!tag || (record.tags||[]).includes(tag)) &&
+        (!$("map-open").checked || !day || hoursFor(record.opening_hours||[],day).length>0) &&
+        (!$("map-hide-planned").checked || !planned.has(record.id));
+}
+function updateMapFilters(planned=plannedDestinationIds()) {
+    if(!catalogLayer) return;
+    for(const record of catalog) {
+        const marker=catalogMarkers.get(record.id);
+        if(!marker) continue;
+        const visible=matchesMapFilters(record,planned);
+        if(visible && !catalogLayer.hasLayer(marker)) catalogLayer.addLayer(marker);
+        else if(!visible && catalogLayer.hasLayer(marker)) catalogLayer.removeLayer(marker);
+    }
+}
+function candidateRows() {
+    return catalog.filter(record=>candidateSelection.has(record.id));
 }
 function renderCandidates() {
     const body=$("candidate-list");
@@ -163,21 +180,30 @@ function renderCandidates() {
     const rows=candidateRows();
     for(const record of rows) {
         const row=element("tr","");
-        const checkbox=element("input","");
-        checkbox.type="checkbox";checkbox.checked=candidateSelection.has(record.id);checkbox.disabled=busy||!working;
-        checkbox.setAttribute("aria-label","Select "+record.name);
-        checkbox.onchange=()=>toggleCandidate(record.id);
-        const cell=element("td","");cell.append(checkbox);
         const name=element("button",record.name);name.type="button";name.className="candidate-name";
-        name.onclick=()=>{if(lassoMode)return;const marker=catalogMarkers.get(record.id);if(!map.hasLayer(catalogLayer)){$("show-catalog").checked=true;catalogLayer.addTo(map);}if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>marker.openPopup());else {map.setView(marker.getLatLng(),Math.max(map.getZoom(),14));marker.openPopup();}};
+        name.onclick=()=>{
+            if(lassoMode)return;
+            const marker=catalogMarkers.get(record.id);
+            if(!marker)return;
+            if(!catalogLayer.hasLayer(marker)){
+                $("map-search").value="";$("candidate-tag").value="";$("map-open").checked=false;$("map-hide-planned").checked=false;
+                updateCandidates();
+            }
+            if(!map.hasLayer(catalogLayer)){$("show-catalog").checked=true;catalogLayer.addTo(map);}
+            if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>marker.openPopup());
+            else {map.setView(marker.getLatLng(),Math.max(map.getZoom(),14));marker.openPopup();}
+        };
         const label=element("td","");label.append(name,element("div",record.location));
+        if(record.tags?.length) label.append(element("div",record.tags.join(", ")));
         const day=$("plan-date").value;
-        row.append(cell,label,element("td",day?(hoursFor(record.opening_hours||[],day).join(", ")||"Closed"):"Select date"),element("td",String(record.default_service_minutes??15)));
+        const actions=element("td","");
+        const add=element("button","Add");add.type="button";add.disabled=busy||!working;add.onclick=()=>togglePlannedDestination(record.id);
+        const remove=element("button","Deselect");remove.type="button";remove.disabled=busy||!working;remove.onclick=()=>toggleCandidate(record.id);
+        actions.append(add,remove);
+        row.append(label,element("td",day?(hoursFor(record.opening_hours||[],day).join(", ")||"Closed"):"Select date"),element("td",String(record.default_service_minutes??15)),actions);
         body.append(row);
     }
-    $("candidate-count").textContent=rows.length+" available · "+rows.filter(r=>candidateSelection.has(r.id)).length+" selected in list";
-    $("select-visible").disabled=busy||!working||!rows.some(r=>!candidateSelection.has(r.id));
-    $("deselect-visible").disabled=busy||!rows.some(r=>candidateSelection.has(r.id));
+    $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
 function destinationPoint(record) {
     const c = record.coordinates;
@@ -259,7 +285,7 @@ function updateCandidates() {
     $("fit-catalog").disabled = !catalogMarkers.size;
     $("lasso-toggle").disabled=busy||!working||!catalogMarkers.size;
     if(busy && lassoMode) setLassoMode(false);
-    if(map) renderCandidates();
+    if(map) {updateMapFilters(planned);renderCandidates();}
 }
 function toggleCandidate(id) {
     if (busy || !working || plannedDestinationIds().has(id) || !catalogMarkers.has(id)) return;
@@ -779,9 +805,7 @@ $("plan-date").onchange = changeDate;
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
 $("lasso-toggle").onclick=()=>setLassoMode(!lassoMode);
-$("candidate-tag").onchange=renderCandidates;
-$("select-visible").onclick=()=>{if(busy||!working)return;for(const r of candidateRows())candidateSelection.add(r.id);updateCandidates();};
-$("deselect-visible").onclick=()=>{if(busy)return;for(const r of candidateRows())candidateSelection.delete(r.id);updateCandidates();};
+for(const id of ["map-search","candidate-tag","map-open","map-hide-planned"]) $(id).oninput=()=>{setLassoMode(false);updateCandidates();};
 $("show-catalog").onchange=()=>{
     setLassoMode(false);
     if(!map || !catalogLayer) return;
