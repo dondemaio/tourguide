@@ -133,7 +133,7 @@ class DestinationRepository(Protocol):
     def add(self, record: dict) -> None: ...
     def replace(self, destination_id: str, record: dict) -> None: ...
     def delete(self, destination_id: str) -> None: ...
-    def store_coordinates(self, destination_id: str, coordinates: dict) -> None: ...
+    def store_coordinates(self, destination_id: str, coordinates: dict, expected=None) -> bool: ...
 
 
 class YamlDestinationRepository:
@@ -183,14 +183,15 @@ class YamlDestinationRepository:
                 return
         raise ValueError(f"Unknown destination: {destination_id}")
 
-    def store_coordinates(self, destination_id, coordinates):
+    def store_coordinates(self, destination_id, coordinates, expected=None):
         records = self.list()
         for record in records:
-            if record["id"] == destination_id and record.get("location") == coordinates["location"] and "coordinates" not in record:
+            if record["id"] == destination_id and record.get("location") == coordinates["location"] and record.get("coordinates") == expected:
                 validate_coordinates(coordinates, record["location"])
                 record["coordinates"] = coordinates
                 self._write(records)
-                return
+                return True
+        return False
 
     def delete(self, destination_id):
         records = self.list()
