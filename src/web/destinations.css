@@ -42,3 +42,8 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 #destination-map { height: 100%; }
 #map-placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 12px; color: #52656c; }
 @media(max-width: 480px) { .coordinate-controls { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } #resolve { grid-column: 1/-1; } }
+
+/* The shared route-editor fieldset is flex; prevent intrinsic content sizing. */
+#editor > fieldset { min-width: 0; }
+#editor > fieldset > .editor-grid { flex: 1 1 100%; width: 100%; min-width: 0; }
+.coordinate-preview, .destination-map-frame { width: 100%; min-width: 0; }
