@@ -147,6 +147,10 @@ def create_app(application=None):
         except ValueError as exc:
             raise HTTPException(404, "Destination not found") from exc
 
+    @app.post("/api/destinations/{key}/resolve-coordinates")
+    def resolve_coordinates(key: str, request: Request):
+        return service(request).resolve_destination_coordinates(key)
+
     @app.post("/api/destinations", status_code=201)
     def add(record: dict, request: Request):
         service(request).add_destination(record)
