@@ -99,3 +99,6 @@ button:disabled { opacity: .5; cursor: default; }
 .candidate-name {background:transparent;color:#176b69;padding:0;text-align:left;font-weight:bold;}
 .candidate-panel {min-width:0;}
 .itinerary-panel {grid-column:1/-1;}
+
+.candidate-panel td:last-child button {display:block;padding:5px 8px;margin-bottom:4px;}
+.candidate-panel .visit-table td:last-child {white-space:normal;}
