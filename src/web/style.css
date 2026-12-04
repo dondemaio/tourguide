@@ -73,3 +73,12 @@ button:disabled { opacity: .5; cursor: default; }
 .customization-badges .customization-badge { grid-row: 1; justify-self: start; }
 .customization-optional { grid-column: 1; }
 .customization-hours { grid-column: 2; }
+
+.map-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+.map-controls button { padding:6px 12px; }
+#catalog-map-status { min-height:3em; }
+.planning-map { min-width:0; }
+.catalog-pin { background:#fff; border:2px solid #475569; border-radius:50%; width:18px!important; height:18px!important; }
+.catalog-pin.is-selected { background:#f4b942; border-color:#805500; }
+.catalog-pin.in-plan { background:#176b69; border-color:#fff; }
+.catalog-popup button { padding:6px 10px; margin-top:6px; }
