@@ -195,3 +195,34 @@ test("manual candidate selection is separate from planned visits", () => {
         run('busy=false; candidateSelection.clear(); catalogMarkers.clear(); updateCandidates=originalUpdateCandidates');
     }
 });
+
+test("open catalog popup synchronizes on external selection and plan changes", () => {
+    setup();
+    run(`busy=false; candidateSelection.clear(); catalogMarkers.clear();
+        globalThis.popupRecord={id:"a",location:"A",opening_hours:[{date:"2026-12-03",times:["08:00-12:00"]}]};
+        globalThis.popupControls={hours:{},warning:{},candidate:{},action:{}};
+        globalThis.markerRefreshes=0;
+        catalogMarkers.set("a",{candidateState:"selected",setIcon(){},isPopupOpen(){return true;},refreshCatalogPopup(){markerRefreshes++;syncCatalogPopup(popupRecord,popupControls);}});
+        globalThis.L={divIcon:options=>options};
+        candidateSelection.add("a"); updateCandidates();`);
+    try {
+        assert.equal(run("popupControls.candidate.textContent"),"Deselect");
+        run("candidateSelection.clear(); updateCandidates()");
+        assert.equal(run("popupControls.candidate.textContent"),"Select");
+        run('working.stops=[{destination_id:"a"}]; updateCandidates()');
+        assert.equal(run("popupControls.candidate.hidden"),true);
+        assert.equal(run("popupControls.action.textContent"),"Remove from route");
+        run('working.stops.push({destination_id:"a"}); updateCandidates()');
+        assert.equal(run("popupControls.action.disabled"),true);
+        assert.equal(run("popupControls.warning.hidden"),false);
+        run('working.stops=[]; $("plan-date").value="2026-12-04"; busy=true; updateCandidates()');
+        assert.equal(run("popupControls.hours.textContent"),"Opening hours: Closed");
+        assert.equal(run("popupControls.action.disabled"),true);
+        run("busy=false; updateCandidates()");
+        assert.equal(run("popupControls.action.disabled"),false);
+        assert.equal(run("popupControls.candidate.hidden"),false);
+        assert.equal(run("popupControls.warning.hidden"),true);
+    } finally {
+        run("busy=false; candidateSelection.clear(); catalogMarkers.clear()");
+    }
+});
