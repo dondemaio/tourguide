@@ -30,8 +30,10 @@ def normalize_metadata(value):
 
 
 def validate_coordinates(value, location):
-    if not isinstance(value, dict) or set(value) != {"latitude", "longitude", "location", "source"}:
+    if not isinstance(value, dict) or not {"latitude", "longitude", "location", "source"} <= set(value) or set(value) - {"latitude", "longitude", "location", "source", "matched_address"}:
         raise ValueError("Coordinates require latitude, longitude, location and source")
+    if "matched_address" in value and (not isinstance(value["matched_address"], str) or not value["matched_address"].strip()):
+        raise ValueError("Invalid matched address")
     if not location or value["location"] != location:
         raise ValueError("Coordinates must match the destination location")
     for key, limit in (("latitude", 90), ("longitude", 180)):
