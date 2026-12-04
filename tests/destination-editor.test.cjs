@@ -38,3 +38,9 @@ test("two-digit years expand to 2000–2099",()=>{
     }
     for(const value of ["29/2/27","1/2/7","1/2/027"]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),"");
 });
+
+test("website links allow only absolute HTTP and HTTPS URLs",()=>{
+    context.URL=URL;
+    for(const value of ["https://example.com","http://example.com"]) assert.equal(vm.runInContext("websiteUrl("+JSON.stringify(value)+")",context),value+"/");
+    for(const value of ["","javascript:alert(1)","data:text/html,test","file:///tmp/test","example.com"]) assert.equal(vm.runInContext("websiteUrl("+JSON.stringify(value)+")",context),null);
+});
