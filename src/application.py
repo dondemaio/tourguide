@@ -9,6 +9,9 @@ from destinations import YamlDestinationRepository
 from saved_plans import SavedPlans
 from sqlite_destinations import SqliteDestinationRepository
 from route_service import calculate_route, render_route
+from coordinate_resolution import resolve_locations
+from backends.factory import create_geocoder
+from provider_cache import ProviderCache
 from requests.exceptions import RequestException
 
 
@@ -64,6 +67,20 @@ class Application:
 
     def get_destination(self, key):
         return self.repository.get(key)
+
+    def resolve_destination_coordinates(self, key):
+        with self.lock:
+            record = self.repository.get(key)
+            if not record.get("location"):
+                raise ValueError("Destination has no location")
+            settings = self.config.get("cache", {})
+            cache = ProviderCache(settings.get("path", "cache/providers.sqlite3")) if settings.get("enabled", False) else None
+            geocoder = create_geocoder(self.config.get("geocoder", {}))
+            resolve_locations([{**record, "visit_index": 0}], self.repository, geocoder, self.config, cache)
+            result = self.repository.get(key)
+            if "coordinates" not in result:
+                raise ValueError("Destination coordinates could not be resolved")
+            return result
 
     def add_destination(self, record):
         with self.lock:
