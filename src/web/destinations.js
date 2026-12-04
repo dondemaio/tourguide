@@ -146,6 +146,7 @@ function scheduleRow(kind, rule={}) {
             const control=input("checkbox",day);
             control.autocomplete="off";
             const label=el("label");
+            label.className="copy-target-day";
             label.append(control,document.createTextNode(day));
             copy.append(label);
             return {day,control};
