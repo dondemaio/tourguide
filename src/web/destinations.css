@@ -27,3 +27,9 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 #editor .hours-section > button { margin-top: 10px; }
 
 .website-link { overflow-wrap: anywhere; }
+
+.coordinate-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.coordinate-controls label { flex: 1 1 140px; }
+.coordinate-controls input { width: 100%; }
+#destination-map { height: 260px; width: 100%; }
+#matched-address { overflow-wrap: anywhere; }
