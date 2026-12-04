@@ -125,6 +125,10 @@ function setSlots(row,times) { row.querySelector(".slots").replaceChildren(); ti
 function select(values,value) {
     const n=el("select"); for(const v of values){const o=el("option",String(v));o.value=v;n.append(o);} n.value=value;return n;
 }
+function selectedCopyRows(rows,targets,sourceDay) {
+    const selectedDays=new Set(targets.filter(({control})=>control.checked).map(({day})=>day));
+    return [...rows].filter(row=>row.dataset.kind==="weekly" && row.dataset.day!==sourceDay && selectedDays.has(row.dataset.day));
+}
 function scheduleRow(kind, rule={}) {
     const row=el("div");row.className="schedule-row";row.dataset.kind=kind;
     const heading=el("div");heading.className="schedule-heading";
@@ -138,11 +142,18 @@ function scheduleRow(kind, rule={}) {
     actions.append(button("+",()=>{const control=slot(row);dirty=true;scheduleEdited=true;validateForm();control.focus();}));
     if(kind==="weekly") {
         const copy=el("details");const summary=el("summary","Copy to…");copy.append(summary);
-        const targets=days.filter(d=>d!==rule.day).map(d=>{const c=input("checkbox","");c.value=d;copy.append(field(d,c));return c;});
-        copy.append(button("Weekdays",()=>targets.forEach(c=>c.checked=days.indexOf(c.value)<5)),button("All days",()=>targets.forEach(c=>c.checked=true)),button("Apply",()=>{
+        const targets=days.filter(day=>day!==rule.day).map(day=>{
+            const control=input("checkbox",day);
+            control.autocomplete="off";
+            const label=el("label");
+            label.append(control,document.createTextNode(day));
+            copy.append(label);
+            return {day,control};
+        });
+        copy.append(button("Weekdays",()=>targets.forEach(({day,control})=>control.checked=days.indexOf(day)<5)),button("All days",()=>targets.forEach(({control})=>control.checked=true)),button("Apply",()=>{
             const source=readSlots(row);if(!source.valid)return;
             const times=source.entries.map(e=>clock(e.start)+"-"+clock(e.end));
-            const selected=[...$("hours").children].filter(r=>targets.some(c=>c.checked && c.value===r.dataset.day));
+            const selected=selectedCopyRows($("hours").children,targets,rule.day);
             if(selected.some(r=>r.querySelector(".slot") && JSON.stringify(readSlots(r).entries.map(e=>clock(e.start)+"-"+clock(e.end)))!==JSON.stringify(times)) && !confirm("Replace existing opening hours on selected days?"))return;
             selected.forEach(r=>setSlots(r,times));copy.open=false;dirty=true;scheduleEdited=true;validateForm();
         }));actions.append(copy);
