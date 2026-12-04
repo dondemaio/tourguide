@@ -31,3 +31,10 @@ test("single digit day and month are accepted and normalized",()=>{
     }
     assert.equal(vm.runInContext('parseDisplayDate("0/2/2027")',context),"");
 });
+
+test("two-digit years expand to 2000–2099",()=>{
+    for(const [value,expected] of [["1/2/26","01/02/2026"],["01/02/27","01/02/2027"],["1/1/00","01/01/2000"],["31/12/99","31/12/2099"],["1/2/1999","01/02/1999"]]) {
+        assert.equal(vm.runInContext("displayDate(parseDisplayDate("+JSON.stringify(value)+"))",context),expected);
+    }
+    for(const value of ["29/2/27","1/2/7","1/2/027"]) assert.equal(vm.runInContext("parseDisplayDate("+JSON.stringify(value)+")",context),"");
+});
