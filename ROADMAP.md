@@ -119,3 +119,7 @@ Items below extend the near-term scope; their order is not yet agreed.
 ## Development process
 
 Discuss scope, inspect current implementation, implement on a dedicated branch, test and open a PR targeting `develop`. Review before merging. No backwards compatibility or migration layers are required during personal-project development; update schemas and examples directly. Keep PRs focused, record limitations and decisions, and update this roadmap as milestones and priorities change. After the first Web product, prefer vertical feature delivery across application services, API and UI rather than long backend-only phases.
+
+## Large-catalog performance and scalability (future PR)
+
+Benchmark synthetic catalogs of 1,000, 10,000 and 50,000 destinations, including dense clusters and dispersed locations. Measure startup, filtering latency, lasso classification, marker updates, selection rendering and browser memory on representative hardware. Establish baseline and responsiveness targets before optimizing. Evaluate debounced search, bulk marker operations, cached date eligibility, incremental or virtualized selection rows, spatial indexing and server-side filtering only where measurements justify them. Preserve selection semantics, filter correctness and offline/local deployment; add regression benchmarks and document results. Schedule before large-scale discovery/import workflows if catalog growth warrants it.
