@@ -314,3 +314,16 @@ test("candidate table restores focus to surviving, next, previous and fallback c
     run('candidateSelection.delete("a");renderCandidates()');
     assert.equal(run('document.activeElement===$("lasso-toggle")'),true);
 });
+
+test("map filter updates remove and restore markers without clearing selection",()=>{
+    setup();
+    run(`catalog=[{id:"a",name:"Museum",location:"Zurich"},{id:"b",name:"Park",location:"Bern"}];
+        catalogMarkers.set("a",{id:"a"});catalogMarkers.set("b",{id:"b"});
+        globalThis.visibleMarkers=new Set(catalogMarkers.values());
+        catalogLayer={hasLayer:m=>visibleMarkers.has(m),addLayer:m=>visibleMarkers.add(m),removeLayer:m=>visibleMarkers.delete(m)};
+        candidateSelection.add("a");$("map-search").value="Bern";updateMapFilters();`);
+    assert.equal(run("visibleMarkers.has(catalogMarkers.get('a'))"),false);
+    assert.equal(run("candidateSelection.has('a')"),true);
+    run('$("map-search").value="";updateMapFilters()');
+    assert.equal(run("visibleMarkers.size"),2);
+});
