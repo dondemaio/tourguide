@@ -176,11 +176,16 @@ function candidateRows() {
 }
 function renderCandidates() {
     const body=$("candidate-list");
+    const active=document.activeElement;
+    const previous=Array.from(body.children);
+    const focusedIndex=previous.findIndex(row=>row.contains(active));
+    const focusedId=focusedIndex>=0?previous[focusedIndex].dataset.destinationId:null;
+    const action=focusedIndex>=0?active.dataset.candidateAction:null;
     body.replaceChildren();
     const rows=candidateRows();
     for(const record of rows) {
-        const row=element("tr","");
-        const name=element("button",record.name);name.type="button";name.className="candidate-name";
+        const row=element("tr","");row.dataset.destinationId=record.id;
+        const name=element("button",record.name);name.type="button";name.className="candidate-name";name.dataset.candidateAction="name";
         name.onclick=()=>{
             if(lassoMode)return;
             const marker=catalogMarkers.get(record.id);
@@ -200,12 +205,21 @@ function renderCandidates() {
         const add=element("button","Add");add.type="button";add.disabled=busy||!working;add.onclick=()=>togglePlannedDestination(record.id);
         const remove=element("button","Deselect");remove.type="button";remove.disabled=busy||!working;remove.onclick=()=>toggleCandidate(record.id);
         add.className="candidate-add";remove.className="candidate-deselect";
+        add.dataset.candidateAction="add";remove.dataset.candidateAction="deselect";
         add.setAttribute("aria-label","Add "+record.name+" to route");
         remove.setAttribute("aria-label","Deselect "+record.name);
         const buttons=element("div","");buttons.className="candidate-actions";buttons.append(add,remove);
         actions.append(buttons);
         row.append(label,element("td",day?(hoursFor(record.opening_hours||[],day).join(", ")||"Closed"):"Select date"),element("td",String(record.default_service_minutes??15)),actions);
         body.append(row);
+    }
+    if(action) {
+        const index=rows.findIndex(record=>record.id===focusedId);
+        const row=body.children[index>=0?index:Math.min(focusedIndex,rows.length-1)];
+        const control=row?.querySelector('[data-candidate-action="'+action+'"]');
+        const fallback=row?.querySelector('[data-candidate-action="name"]');
+        const target=control&&!control.disabled?control:fallback||$("lasso-toggle");
+        if(!target.disabled) target.focus({preventScroll:true});
     }
     $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
