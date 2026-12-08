@@ -7,7 +7,7 @@ const LassoGeometry = (() => {
         p.y>=Math.min(a.y,b.y)-1e-7 && p.y<=Math.max(a.y,b.y)+1e-7;
     function intersects(a,b,c,d) {
         return onSegment(a,b,c)||onSegment(a,b,d)||onSegment(c,d,a)||onSegment(c,d,b)||
-            ((cross(a,b,c)>0)!==(cross(a,b,d)>0) && (cross(c,d,a)>0)!==(cross(c,d,b)>0));
+            (cross(a,b,c)*cross(a,b,d)<0 && cross(c,d,a)*cross(c,d,b)<0);
     }
     function validate(points) {
         const p=points.filter((v,i)=>!i||v.x!==points[i-1].x||v.y!==points[i-1].y);
