@@ -286,3 +286,31 @@ test("selected list retains candidates hidden by map filters",()=>{
     run('catalog=[{id:"a",name:"Museum"},{id:"b",name:"Other"}];candidateSelection.add("a");$("map-search").value="Other"');
     assert.equal(run("JSON.stringify(candidateRows().map(r=>r.id))"),'["a"]');
 });
+
+test("candidate table restores focus to surviving, next, previous and fallback controls",()=>{
+    setup();
+    run(`function fakeNode(tag) {
+        return {tag,dataset:{},children:[],append(...nodes){this.children.push(...nodes);},
+            replaceChildren(){this.children=[];},setAttribute(){},
+            contains(node){return this===node||this.children.some(c=>c.contains(node));},
+            querySelector(selector){return this.children.find(c=>selector.includes('"'+c.dataset.candidateAction+'"'))||
+                this.children.map(c=>c.querySelector(selector)).find(Boolean);},
+            focus(){document.activeElement=this;}};
+    }
+    element=(tag)=>fakeNode(tag);
+    Object.assign($("candidate-list"),fakeNode("tbody"));
+    $("lasso-toggle").focus=function(){document.activeElement=this;};
+    catalog=[{id:"a",name:"A"},{id:"b",name:"B"},{id:"c",name:"C"}];
+    candidateSelection=new Set(["a","b","c"]);
+    renderCandidates();
+    $("candidate-list").children[1].querySelector('[data-candidate-action="deselect"]').focus();
+    renderCandidates();`);
+    assert.equal(run('$("candidate-list").children[1].contains(document.activeElement)'),true);
+    run('candidateSelection.delete("b");renderCandidates()');
+    assert.equal(run('$("candidate-list").children[1].contains(document.activeElement)'),true);
+    assert.equal(run('document.activeElement.dataset.candidateAction'),"deselect");
+    run('candidateSelection.delete("c");renderCandidates()');
+    assert.equal(run('$("candidate-list").children[0].contains(document.activeElement)'),true);
+    run('candidateSelection.delete("a");renderCandidates()');
+    assert.equal(run('document.activeElement===$("lasso-toggle")'),true);
+});
