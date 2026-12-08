@@ -348,6 +348,8 @@ test("lasso pointer lifecycle selects eligible points and restores navigation",(
     assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
     run('setLassoMode(true);emit("pointerdown",0,0);emit("pointerup",1,1)');
     assert.equal(run("candidateSelection.size"),1);
+    run(`setLassoMode(true);for(const fn of events.click)fn({target:{closest:selector=>selector===".leaflet-control-zoom"},detail:0});`);
+    assert.equal(run("!lassoMode && nav.on && !offNav.on"),true);
     for(const cancel of ['emit("pointercancel")','keys.keydown({key:"Escape"})','mapEvents.zoomstart()']){
         run('setLassoMode(true);emit("pointerdown",0,0);'+cancel);
         assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
