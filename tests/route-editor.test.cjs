@@ -327,3 +327,30 @@ test("map filter updates remove and restore markers without clearing selection",
     run('$("map-search").value="";updateMapFilters()');
     assert.equal(run("visibleMarkers.size"),2);
 });
+
+test("lasso pointer lifecycle selects eligible points and restores navigation",()=>{
+    setup();
+    context.LassoGeometry=require("../src/web/lasso-geometry.js");
+    run(`globalThis.events={};globalThis.mapEvents={};globalThis.keys={};
+    globalThis.container={classList:{toggle(){}},addEventListener(type,fn){(events[type]??=[]).push(fn);},setPointerCapture(id){this.capture=id;},hasPointerCapture(id){return this.capture===id;},releasePointerCapture(){this.capture=null;}};
+    document.addEventListener=(type,fn)=>keys[type]=fn;
+    globalThis.nav={on:true,enabled(){return this.on;},disable(){this.on=false;},enable(){this.on=true;}};
+    globalThis.offNav={...nav,on:false};
+    globalThis.L={point(x,y){return {x,y,distanceTo(p){return Math.hypot(x-p.x,y-p.y);}};},polyline(){return {addTo(){return this;},setLatLngs(){},remove(){}};}};
+    map={getContainer:()=>container,on:(types,fn)=>types.split(" ").forEach(t=>mapEvents[t]=fn),hasLayer:()=>true,stop(){},closePopup(){},dragging:nav,keyboard:offNav,getSize:()=>({x:100,y:100}),mouseEventToContainerPoint:e=>e,containerPointToLatLng:p=>p,latLngToContainerPoint:p=>({x:p[1],y:p[0]})};
+    catalog=["inside","filtered","planned","outside"].map((id,i)=>({id,name:id,location:id,tags:i===1?["other"]:["yes"],coordinates:{location:id,latitude:i===3?80:10,longitude:10}}));
+    working.stops=[{destination_id:"planned"}];$("candidate-tag").value="yes";
+    updateCandidates=()=>{};
+    globalThis.emit=(type,x=0,y=0,id=1)=>{const e={x,y,pointerId:id,isPrimary:true,button:0,target:{closest:()=>null},preventDefault(){},stopImmediatePropagation(){}};for(const fn of events[type]||[])fn(e);};
+    initializeLasso();setLassoMode(true);
+    emit("pointerdown",0,0);emit("pointermove",20,0);emit("pointermove",90,90,2);emit("pointermove",20,20);emit("pointerup",0,20);`);
+    assert.equal(run("JSON.stringify([...candidateSelection])"),'["inside"]');
+    assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
+    run('setLassoMode(true);emit("pointerdown",0,0);emit("pointerup",1,1)');
+    assert.equal(run("candidateSelection.size"),1);
+    for(const cancel of ['emit("pointercancel")','keys.keydown({key:"Escape"})','mapEvents.zoomstart()']){
+        run('setLassoMode(true);emit("pointerdown",0,0);'+cancel);
+        assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
+        assert.equal(run("candidateSelection.size"),1);
+    }
+});
