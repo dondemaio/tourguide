@@ -111,6 +111,8 @@ function initializeLasso() {
     map.on("movestart zoomstart resize",()=>{if(lassoMode)setLassoMode(false);});
     const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
     const point=e=>{const p=map.mouseEventToContainerPoint(e);const size=map.getSize();return L.point(Math.max(0,Math.min(size.x,p.x)),Math.max(0,Math.min(size.y,p.y)));};
+    // Leaflet can defer zoomstart until an animation begins, or omit it at zoom limits.
+    container.addEventListener("click",e=>{if(lassoMode && e.target.closest(".leaflet-control-zoom"))setLassoMode(false);},true);
     container.addEventListener("click",e=>{if(suppressClickUntil>Date.now() && e.detail!==0){stop(e);suppressClickUntil=0;}},true);
     container.addEventListener("pointerup",e=>{if(e.pointerId===suppressedPointer){suppressClickUntil=Date.now()+1000;suppressedPointer=null;}},true);
     container.addEventListener("pointerdown",e=>{
