@@ -5,6 +5,7 @@ let catalogLayer, unresolvedCatalogCount=0;
 const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
 let lassoMode=false, lassoStroke=null, lassoOutline=null, lassoNavigation=[];
+let suppressedPointer=null, suppressClickUntil=0;
 
 function scheduleLabels() {
     cancelAnimationFrame(collisionFrame);
@@ -97,6 +98,7 @@ function setLassoMode(enabled) {
     } else {
         if(lassoStroke) {
             const id=lassoStroke.id;lassoStroke=null;
+            suppressedPointer=id;suppressClickUntil=Date.now()+1000;
             if(container.hasPointerCapture(id)) container.releasePointerCapture(id);
         }
         if(lassoOutline) {lassoOutline.remove();lassoOutline=null;}
@@ -109,7 +111,10 @@ function initializeLasso() {
     map.on("movestart zoomstart resize",()=>{if(lassoMode)setLassoMode(false);});
     const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
     const point=e=>{const p=map.mouseEventToContainerPoint(e);const size=map.getSize();return L.point(Math.max(0,Math.min(size.x,p.x)),Math.max(0,Math.min(size.y,p.y)));};
+    container.addEventListener("click",e=>{if(suppressClickUntil>Date.now() && e.detail!==0){stop(e);suppressClickUntil=0;}},true);
+    container.addEventListener("pointerup",e=>{if(e.pointerId===suppressedPointer){suppressClickUntil=Date.now()+1000;suppressedPointer=null;}},true);
     container.addEventListener("pointerdown",e=>{
+        suppressedPointer=null;suppressClickUntil=0;
         if(!lassoMode || e.target.closest(".leaflet-control")) return;
         stop(e);
         if(lassoStroke || !e.isPrimary || e.button!==0) return;
@@ -121,8 +126,8 @@ function initializeLasso() {
         if(!lassoStroke || e.pointerId!==lassoStroke.id) return;
         stop(e);
         const p=point(e),points=lassoStroke.points;
-        if(points.length>=1000) {setLassoMode(false);$("lasso-status").textContent="Outline too complex; draw a shorter outline.";return;}
         if(p.distanceTo(points.at(-1))<4) return;
+        if(points.length>=999) {setLassoMode(false);$("lasso-status").textContent="Outline too complex; draw a shorter outline.";return;}
         points.push(p);
         lassoOutline.setLatLngs(points.map(p=>map.containerPointToLatLng(p)));
     },true);
@@ -135,40 +140,41 @@ function initializeLasso() {
         let count=0;
         if(polygon && !busy && working) {
             const planned=plannedDestinationIds();
+            const filters=mapFilterState();
+            const bounds={minX:Math.min(...polygon.map(p=>p.x)),maxX:Math.max(...polygon.map(p=>p.x)),minY:Math.min(...polygon.map(p=>p.y)),maxY:Math.max(...polygon.map(p=>p.y))};
             for(const record of catalog) {
                 const location=destinationPoint(record);
-                if(!location || planned.has(record.id) || !matchesMapFilters(record,planned)) continue;
+                if(!location || planned.has(record.id) || !matchesMapFilters(record,planned,filters)) continue;
                 const projected=map.latLngToContainerPoint(location);
-                if(LassoGeometry.contains(polygon,projected)) {candidateSelection.add(record.id);count++;}
+                if(projected.x>=bounds.minX && projected.x<=bounds.maxX && projected.y>=bounds.minY && projected.y<=bounds.maxY && LassoGeometry.contains(polygon,projected)) {candidateSelection.add(record.id);count++;}
             }
             updateCandidates();
         }
         setLassoMode(false);
         $("lasso-status").textContent=polygon?count+" eligible destinations inside outline. Selection updated.":"Invalid outline: draw a larger, non-crossing polygon.";
-        // Suppress the synthetic click following pointer release.
-        container.addEventListener("click",stop,{capture:true,once:true});
-        setTimeout(()=>container.removeEventListener("click",stop,true),0);
+        suppressedPointer=null;suppressClickUntil=Date.now()+1000;
     },true);
     const cancel=e=>{if(lassoStroke && e.pointerId===lassoStroke.id){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}};
     container.addEventListener("pointercancel",cancel,true);
     container.addEventListener("lostpointercapture",cancel,true);
     document.addEventListener("keydown",e=>{if(lassoMode && e.key==="Escape"){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}});
 }
-function matchesMapFilters(record,planned) {
-    const query=$("map-search").value.trim().toLowerCase();
-    const tag=$("candidate-tag").value;
-    const day=$("plan-date").value;
+function mapFilterState() {
+    return {query:$("map-search").value.trim().toLowerCase(),tag:$("candidate-tag").value,day:$("plan-date").value,open:$("map-open").checked,hidePlanned:$("map-hide-planned").checked};
+}
+function matchesMapFilters(record,planned,{query,tag,day,open,hidePlanned}=mapFilterState()) {
     return (!query || (record.name+" "+record.location).toLowerCase().includes(query)) &&
         (!tag || (record.tags||[]).includes(tag)) &&
-        (!$("map-open").checked || !day || hoursFor(record.opening_hours||[],day).length>0) &&
-        (!$("map-hide-planned").checked || !planned.has(record.id));
+        (!open || !day || hoursFor(record.opening_hours||[],day).length>0) &&
+        (!hidePlanned || !planned.has(record.id));
 }
 function updateMapFilters(planned=plannedDestinationIds()) {
     if(!catalogLayer) return;
+    const filters=mapFilterState();
     for(const record of catalog) {
         const marker=catalogMarkers.get(record.id);
         if(!marker) continue;
-        const visible=matchesMapFilters(record,planned);
+        const visible=matchesMapFilters(record,planned,filters);
         if(visible && !catalogLayer.hasLayer(marker)) catalogLayer.addLayer(marker);
         else if(!visible && catalogLayer.hasLayer(marker)) catalogLayer.removeLayer(marker);
     }
@@ -195,6 +201,7 @@ function renderCandidates() {
             if(!catalogLayer.hasLayer(marker)){
                 $("map-search").value="";$("candidate-tag").value="";$("map-open").checked=false;$("map-hide-planned").checked=false;
                 updateCandidates();
+                $("lasso-status").textContent="Map filters reset to reveal selected destination.";
             }
             if(!map.hasLayer(catalogLayer)){$("show-catalog").checked=true;catalogLayer.addTo(map);}
             if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>{if(!lassoMode && catalogLayer.hasLayer(marker))marker.openPopup();});
@@ -221,7 +228,7 @@ function renderCandidates() {
         const control=row?.querySelector('[data-candidate-action="'+action+'"]');
         const fallback=row?.querySelector('[data-candidate-action="name"]');
         const target=control&&!control.disabled?control:fallback||$("lasso-toggle");
-        if(!target.disabled) target.focus();
+        if(!target.disabled) target.focus();else $("map-search").focus();
     }
     $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
@@ -287,6 +294,7 @@ function syncCatalogPopup(record, controls) {
     controls.warning.hidden=count<=1;
 }
 function updateCandidates() {
+    const activeControl=document.activeElement;
     const planned = plannedDestinationIds();
     for (const id of candidateSelection) if (planned.has(id) || !catalogMarkers.has(id)) candidateSelection.delete(id);
     const changedMarkers=[];
@@ -305,12 +313,15 @@ function updateCandidates() {
     $("fit-catalog").disabled = !catalogMarkers.size;
     $("lasso-toggle").disabled=busy||!working||!catalogMarkers.size;
     if(busy && lassoMode) setLassoMode(false);
-    if(map) {updateMapFilters(planned);renderCandidates();
+    if(map) {updateMapFilters(planned);
+        $("map-open").disabled=!$("plan-date").value;
         const visible=catalogLayer.getLayers().length;
         $("fit-catalog").disabled=!visible;
         $("lasso-toggle").disabled=busy||!working||!visible;
         if(!visible && lassoMode)setLassoMode(false);
         $("catalog-map-status").textContent+=" "+visible+" match map filters.";
+        renderCandidates();
+        if((activeControl===$("add-selected")||activeControl===$("clear-selection")) && activeControl.disabled) ($("lasso-toggle").disabled?$("map-search"):$("lasso-toggle")).focus();
     }
 }
 function toggleCandidate(id) {
@@ -321,7 +332,7 @@ function toggleCandidate(id) {
 }
 function drawCatalogMarkers() {
     if (!catalogLayer) {
-        $("fit-catalog").disabled=true; $("show-catalog").disabled=true;
+        for(const id of ["fit-catalog","show-catalog","map-search","candidate-tag","map-open","map-hide-planned","lasso-toggle"]) $(id).disabled=true;
         $("catalog-map-status").textContent="Map unavailable; use the destination selector.";
         return;
     }
@@ -550,7 +561,7 @@ function choose(key, preserveCandidates=false) {
     const record = saved.find(p => p.id === key);
     active = record?.id ?? null;
     working = clone(record?.plan ?? blankPlan());
-    if (!preserveCandidates) {candidateSelection.clear();setLassoMode(false);}
+    if (!preserveCandidates) {candidateSelection.clear();setLassoMode(false);$("lasso-status").textContent="";}
     $("plan-name").value = record?.name ?? "";
     if (![...$("timezone").options].some(o=>o.value===working.timezone)) $("timezone").append(new Option(working.timezone,working.timezone));
     $("timezone").value = working.timezone;
