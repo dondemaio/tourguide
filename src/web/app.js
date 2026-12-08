@@ -89,6 +89,7 @@ function setLassoMode(enabled) {
     $("lasso-toggle").textContent=enabled?"Cancel drawing":"Draw selection";
     if(enabled) {
         if(!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
+        map.stop();
         map.closePopup();
         lassoNavigation=[map.dragging,map.touchZoom,map.doubleClickZoom,map.scrollWheelZoom,map.boxZoom,map.keyboard].filter(h=>h?.enabled());
         lassoNavigation.forEach(h=>h.disable());
@@ -105,6 +106,7 @@ function setLassoMode(enabled) {
 }
 function initializeLasso() {
     const container=map.getContainer();
+    map.on("movestart zoomstart resize",()=>{if(lassoMode)setLassoMode(false);});
     const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
     const point=e=>{const p=map.mouseEventToContainerPoint(e);const size=map.getSize();return L.point(Math.max(0,Math.min(size.x,p.x)),Math.max(0,Math.min(size.y,p.y)));};
     container.addEventListener("pointerdown",e=>{
@@ -195,7 +197,7 @@ function renderCandidates() {
                 updateCandidates();
             }
             if(!map.hasLayer(catalogLayer)){$("show-catalog").checked=true;catalogLayer.addTo(map);}
-            if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>marker.openPopup());
+            if(catalogLayer.zoomToShowLayer)catalogLayer.zoomToShowLayer(marker,()=>{if(!lassoMode && catalogLayer.hasLayer(marker))marker.openPopup();});
             else {map.setView(marker.getLatLng(),Math.max(map.getZoom(),14));marker.openPopup();}
         };
         const label=element("td","");label.append(name,element("div",record.location));
@@ -219,7 +221,7 @@ function renderCandidates() {
         const control=row?.querySelector('[data-candidate-action="'+action+'"]');
         const fallback=row?.querySelector('[data-candidate-action="name"]');
         const target=control&&!control.disabled?control:fallback||$("lasso-toggle");
-        if(!target.disabled) target.focus({preventScroll:true});
+        if(!target.disabled) target.focus();
     }
     $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
@@ -295,7 +297,7 @@ function updateCandidates() {
         if (marker.candidateState !== state) {marker.candidateState=state;marker.setIcon(candidateIcon(id,planned));changedMarkers.push(marker);}
         if (marker.isPopupOpen()) marker.refreshCatalogPopup?.();
     }
-    if (changedMarkers.length) catalogLayer?.refreshClusters?.(changedMarkers);
+    if (changedMarkers.length) catalogLayer?.refreshClusters?.(changedMarkers.filter(marker=>!catalogLayer.hasLayer || catalogLayer.hasLayer(marker)));
     const unresolved = unresolvedCatalogCount;
     $("catalog-map-status").textContent = catalogMarkers.size+" mapped · "+unresolved+" unresolved · "+candidateSelection.size+" selected · "+planned.size+" in route ("+mappedPlanned+" mapped). Gray: available · Gold: selected · Teal: in route. Cluster rings show the same proportions.";
     $("add-selected").disabled = busy || !working || !candidateSelection.size;
@@ -303,7 +305,13 @@ function updateCandidates() {
     $("fit-catalog").disabled = !catalogMarkers.size;
     $("lasso-toggle").disabled=busy||!working||!catalogMarkers.size;
     if(busy && lassoMode) setLassoMode(false);
-    if(map) {updateMapFilters(planned);renderCandidates();}
+    if(map) {updateMapFilters(planned);renderCandidates();
+        const visible=catalogLayer.getLayers().length;
+        $("fit-catalog").disabled=!visible;
+        $("lasso-toggle").disabled=busy||!working||!visible;
+        if(!visible && lassoMode)setLassoMode(false);
+        $("catalog-map-status").textContent+=" "+visible+" match map filters.";
+    }
 }
 function toggleCandidate(id) {
     if (busy || !working || plannedDestinationIds().has(id) || !catalogMarkers.has(id)) return;
@@ -781,6 +789,7 @@ async function mutate(action) {
 }
 function changeDate() {
     if (!working || busy) return;
+    setLassoMode(false);
     const day=$("plan-date").value;
     if(!day) {showWeekday();changed();if(catalogLayer) updateCandidates();return;}
     const old=working.date;
@@ -796,6 +805,7 @@ $("new-plan").onclick = () => {if (!busy && allowDiscard()) choose("");};
 $("duplicate-plan").onclick = () => {
     if (busy || !working) return;
     active = null;
+    setLassoMode(false);
     candidateSelection.clear();
     $("saved-plan").value = "";
     $("plan-name").value += " (copy)";
