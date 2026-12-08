@@ -47,3 +47,10 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 #editor > fieldset { min-width: 0; }
 #editor > fieldset > .editor-grid { flex: 1 1 100%; width: 100%; min-width: 0; }
 .coordinate-preview, .destination-map-frame { width: 100%; min-width: 0; }
+
+.catalog-toolbar {position:sticky;top:var(--header-height);z-index:1100;margin-bottom:12px;}
+.catalog-toolbar .toolbar {flex-wrap:wrap;}
+.catalog-toolbar .actions {margin:4px 0;}
+.catalog-toolbar #notice {max-height:15vh;overflow:auto;overflow-wrap:anywhere;}
+.catalog-toolbar #count {margin-bottom:0;}
+@media(max-height:450px){.catalog-toolbar {position:static;}}
