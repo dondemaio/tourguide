@@ -301,7 +301,7 @@ test("candidate table restores focus to surviving, next, previous and fallback c
     Object.assign($("candidate-list"),fakeNode("tbody"));
     $("lasso-toggle").focus=function(){document.activeElement=this;};
     catalog=[{id:"a",name:"A"},{id:"b",name:"B"},{id:"c",name:"C"}];
-    candidateSelection=new Set(["a","b","c"]);
+    candidateSelection.clear();for(const id of ["a","b","c"])candidateSelection.add(id);
     renderCandidates();
     $("candidate-list").children[1].querySelector('[data-candidate-action="deselect"]').focus();
     renderCandidates();`);
