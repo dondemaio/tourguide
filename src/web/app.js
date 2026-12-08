@@ -817,6 +817,7 @@ $("duplicate-plan").onclick = () => {
     if (busy || !working) return;
     active = null;
     setLassoMode(false);
+    $("lasso-status").textContent="";
     candidateSelection.clear();
     $("saved-plan").value = "";
     $("plan-name").value += " (copy)";
@@ -852,7 +853,7 @@ $("show-catalog").onchange=()=>{
     else map.removeLayer(catalogLayer);
 };
 $("fit-catalog").onclick=fitCatalog;
-$("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();updateCandidates();};
+$("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();$("lasso-status").textContent="";updateCandidates();};
 $("add-selected").onclick=()=>{if(busy || !working)return;const ids=[...candidateSelection];candidateSelection.clear();if(!transferCandidates(ids)) updateCandidates();};
 initializeMap();
 $("calculate").addEventListener("click", calculate);
