@@ -114,3 +114,7 @@ button:disabled { opacity: .5; cursor: default; }
 .candidate-panel .visit-table td:first-child {overflow-wrap:anywhere;}
 .candidate-panel .visit-table th,.candidate-panel .visit-table td {padding:8px;}
 .candidate-panel .visit-table th {white-space:normal;}
+
+.map-controls input[type=search], .map-controls select {max-width:100%;min-width:0;}
+.map-controls label {max-width:100%;min-width:0;}
+@media(max-width: 360px) { :root {--header-height:76px;} header nav {text-align:right;max-width:55%;} }
