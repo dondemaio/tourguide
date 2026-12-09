@@ -505,7 +505,7 @@ function initializeExchange() {
         }
         sync();
     };
-    const sync=()=>{$("import-commit").disabled=!selected.size;$("import-select").disabled=!candidates.some(c=>c.status==="new");$("import-clear").disabled=!selected.size;};
+    const sync=()=>{$("import-commit").disabled=exchangeBusy||!selected.size;$("import-select").disabled=exchangeBusy||!candidates.some(c=>c.status==="new");$("import-clear").disabled=exchangeBusy||!selected.size;};
     let exchangeBusy=false;
     const execute=async action=>{
         if(exchangeBusy)return;
@@ -514,8 +514,8 @@ function initializeExchange() {
         const enabled=controls.filter(c=>!c.disabled);enabled.forEach(c=>c.disabled=true);
         try{await action();}catch(error){status(error.message);}finally{enabled.forEach(c=>c.disabled=false);exchangeBusy=false;render();}
     };
-    const reset=()=>{candidates=[];selected.clear();render();};
-    $("exchange-open").onclick=()=>{if(busy)return;$("catalog-view").hidden=true;$("exchange-view").hidden=false;window.scrollTo(0,0);$("exchange-close").focus();};
+    const reset=()=>{candidates=[];selected.clear();status("");render();};
+    $("exchange-open").onclick=()=>{if(busy)return;sync();$("catalog-view").hidden=true;$("exchange-view").hidden=false;window.scrollTo(0,0);$("exchange-close").focus();};
     $("exchange-close").onclick=()=>{if(exchangeBusy)return;$("exchange-view").hidden=true;$("catalog-view").hidden=false;$("exchange-open").focus();};
     $("import-file").onchange=reset;$("import-format").onchange=reset;
     $("import-review").onclick=()=>execute(async()=>{
@@ -533,7 +533,7 @@ function initializeExchange() {
         const byIndex=new Map(results.map(c=>[c.index,c]));
         candidates=candidates.map(c=>byIndex.get(c.index)||c);selected.clear();
         status(results.filter(c=>c.status==="added").length+" imported; "+results.filter(c=>c.status!=="added").length+" rejected.");
-        await refresh();
+        try { await refresh(); } catch(error) { status($("exchange-status").textContent + " Catalog refresh failed: " + error.message); }
     });
     $("export-download").onclick=()=>execute(async()=>{
         const format=$("export-format").value;
