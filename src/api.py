@@ -6,6 +6,7 @@ import secrets
 import os
 from zoneinfo import available_timezones
 from pathlib import Path
+from dataclasses import asdict
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 from saved_plans import StrictModel, Plan, validate_plan
 from planning import PlanValidationError, prepare_plan
-from destinations import resolve_plan, duplicate_matches, validate_destination
+from destinations import resolve_plan, duplicate_matches, validate_destination, validate_completeness, replacement_record
 
 
 class SavedPlanRequest(StrictModel):
@@ -167,7 +168,11 @@ def create_app(application=None):
 
     @app.post("/api/destinations/duplicate-check")
     def check_duplicates(record: dict, request: Request):
-        return duplicate_matches(validate_destination(record), service(request).list_destinations())
+        records = service(request).list_destinations()
+        previous = next((item for item in records if item["id"] == record.get("id")), None)
+        normalized = replacement_record(previous, record) if previous is not None else validate_destination(record)
+        validate_completeness(normalized)
+        return duplicate_matches(normalized, records)
 
     @app.post("/api/destinations/preview-coordinates")
     def preview_coordinates(body: CoordinatePreviewRequest, request: Request):
@@ -200,9 +205,8 @@ def create_app(application=None):
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
         results = service(request).review(body.content, body.format)
-        from dataclasses import asdict
-        return [{**asdict(candidate), "review_signature": sign_candidate(asdict(candidate))}
-                for candidate in results]
+        payloads = [asdict(candidate) for candidate in results]
+        return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
 
     @app.post("/api/import/commit")
     def commit(body: CommitRequest, request: Request):
@@ -214,6 +218,8 @@ def create_app(application=None):
                 raise ValueError("Invalid or expired import review; review the file again")
             seen.add(candidate.index)
             candidates.append(ImportCandidate(**payload))
+        if len(set(body.selected_indices)) != len(body.selected_indices):
+            raise ValueError("Duplicate selected import index")
         if not set(body.selected_indices) <= seen:
             raise ValueError("Unknown import candidate index")
         return service(request).commit(candidates, body.selected_indices)
