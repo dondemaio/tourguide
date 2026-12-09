@@ -1,4 +1,8 @@
 import logging
+import hashlib
+import hmac
+import json
+import secrets
 import os
 from zoneinfo import available_timezones
 from pathlib import Path
@@ -47,6 +51,7 @@ class Candidate(StrictModel):
     status: str
     record: dict | None
     message: str = ""
+    review_signature: str = ""
 
 
 class CommitRequest(StrictModel):
@@ -70,6 +75,11 @@ def create_app(application=None):
         yield
 
     app = FastAPI(title="Tourguide", lifespan=lifespan)
+    review_secret = secrets.token_bytes(32)
+
+    def sign_candidate(candidate):
+        payload = json.dumps(candidate, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        return hmac.new(review_secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
     web = Path(__file__).parent / "web"
     app.mount("/static", StaticFiles(directory=web), name="static")
 
@@ -189,11 +199,23 @@ def create_app(application=None):
 
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
-        return service(request).review(body.content, body.format)
+        results = service(request).review(body.content, body.format)
+        from dataclasses import asdict
+        return [{**asdict(candidate), "review_signature": sign_candidate(asdict(candidate))}
+                for candidate in results]
 
     @app.post("/api/import/commit")
     def commit(body: CommitRequest, request: Request):
-        candidates = [ImportCandidate(**candidate.model_dump()) for candidate in body.candidates]
+        candidates = []
+        seen = set()
+        for candidate in body.candidates:
+            payload = candidate.model_dump(exclude={"review_signature"})
+            if candidate.index in seen or not hmac.compare_digest(candidate.review_signature.encode("utf-8"), sign_candidate(payload).encode("ascii")):
+                raise ValueError("Invalid or expired import review; review the file again")
+            seen.add(candidate.index)
+            candidates.append(ImportCandidate(**payload))
+        if not set(body.selected_indices) <= seen:
+            raise ValueError("Unknown import candidate index")
         return service(request).commit(candidates, body.selected_indices)
 
     @app.post("/api/export")
