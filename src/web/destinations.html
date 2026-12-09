@@ -1,13 +1,25 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Destinations — Tourguide</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script><link rel="stylesheet" href="/static/style.css?v=22"><link rel="stylesheet" href="/static/destinations.css?v=17"><script defer src="/static/clock-picker.js?v=1"></script><script defer src="/static/destinations.js?v=22"></script><link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<title>Destinations — Tourguide</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script><link rel="stylesheet" href="/static/style.css?v=22"><link rel="stylesheet" href="/static/destinations.css?v=18"><script defer src="/static/clock-picker.js?v=1"></script><script defer src="/static/destinations.js?v=23"></script><link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body><header><h1>Tourguide</h1><nav><a href="/">Route planner</a> · <a href="/destinations" aria-current="page">Destinations</a></nav></header>
 <main><section id="catalog-view"><div class="catalog-toolbar panel"><p id="notice" role="status" aria-live="polite">Loading destinations…</p>
-<div class="toolbar"><h2>Destination catalog</h2><div class="actions"><button id="reload" type="button">Refresh</button><button id="new" type="button">+ New destination</button></div></div>
+<div class="toolbar"><h2>Destination catalog</h2><div class="actions"><button id="exchange-open" type="button">Import / export</button><button id="reload" type="button">Refresh</button><button id="new" type="button">+ New destination</button></div></div>
 <label>Search <input id="search" type="search" placeholder="Name, address, notes or tag"></label><label>Status <select id="status-filter"><option value="all">All destinations</option><option value="regular">Regular</option><option value="draft">Draft</option></select></label><p id="count"></p></div>
 <section class="panel"><div class="table-scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">Location</th><th scope="col">Website</th><th scope="col">Tags</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div>
 </section></section>
+<section id="exchange-view" class="panel" hidden>
+<button id="exchange-close" type="button">← Back to catalog</button><h2>Import / export</h2>
+<p id="exchange-status" role="status" aria-live="polite"></p>
+<h3>Import destinations</h3><p>YAML preserves full records. CSV creates drafts with unverified opening hours.</p>
+<label>Format <select id="import-format"><option value="yaml">YAML</option><option value="csv">CSV</option></select></label>
+<label>File <input id="import-file" type="file" accept=".yaml,.yml,.csv"></label>
+<button id="import-review" type="button">Review import</button>
+<div id="import-results"></div><div class="actions"><button id="import-select" type="button">Select all new</button><button id="import-clear" type="button">Clear selection</button><button id="import-commit" type="button">Import selected</button></div>
+<h3>Export destinations</h3><label>Format <select id="export-format"><option value="yaml">YAML (full catalog)</option><option value="csv">CSV (summary)</option></select></label>
+<label>Scope <select id="export-scope"><option value="all">All destinations</option><option value="filtered">Current catalog filter</option></select></label>
+<button id="export-download" type="button">Download export</button>
+</section>
 <section id="editor-view" class="panel" hidden aria-labelledby="editor-title"><button id="close" type="button">← Back to catalog</button><h2 id="editor-title">New destination</h2><form id="editor"><fieldset><legend>General information</legend><div class="editor-grid">
 <div class="wide"><label>Name <input id="name" required aria-describedby="name-error"></label><p id="name-error" class="error" aria-live="polite"></p><div id="name-matches" hidden></div></div><label class="wide">Address or longitude,latitude <input id="location"></label>
 <div class="wide coordinate-preview"><div class="coordinate-controls"><label>Latitude <input id="latitude" readonly></label><label>Longitude <input id="longitude" readonly></label><button type="button" id="resolve">Resolve</button></div><p id="coordinate-status" role="status"></p><p id="matched-address"></p><div class="destination-map-frame"><div id="destination-map" aria-label="Resolved destination map" hidden></div><div id="map-placeholder">Resolve an address to display its location.</div></div></div>
