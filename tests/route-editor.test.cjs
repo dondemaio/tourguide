@@ -267,3 +267,92 @@ test("popup distinguishes missing date from closed destination",()=>{
     run('globalThis.controls={hours:{},candidate:{},action:{},warning:{}}; $("plan-date").value="";syncCatalogPopup({id:"a"},controls)');
     assert.equal(run("controls.hours.textContent"),"Opening hours: Select a planning date");
 });
+
+test("map filters combine name, tag, hours and route membership",()=>{
+    setup();
+    run(`globalThis.record={id:"a",name:"Museum",location:"Zurich",tags:["culture"],opening_hours:[{date:"2026-12-03",times:["10:00-12:00"]}]};
+        $("map-search").value="zurich";$("candidate-tag").value="culture";$("map-open").checked=true;$("map-hide-planned").checked=true;`);
+    assert.equal(run("matchesMapFilters(record,new Set())"),true);
+    assert.equal(run('matchesMapFilters(record,new Set(["a"]))'),false);
+    run('$("plan-date").value="2026-12-04"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+    run('$("map-open").checked=false;$("candidate-tag").value="other"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+    run('$("candidate-tag").value="";$("map-search").value="other"');
+    assert.equal(run("matchesMapFilters(record,new Set())"),false);
+});
+test("selected list retains candidates hidden by map filters",()=>{
+    setup();
+    run('catalog=[{id:"a",name:"Museum"},{id:"b",name:"Other"}];candidateSelection.add("a");$("map-search").value="Other"');
+    assert.equal(run("JSON.stringify(candidateRows().map(r=>r.id))"),'["a"]');
+});
+
+test("candidate table restores focus to surviving, next, previous and fallback controls",()=>{
+    setup();
+    run(`function fakeNode(tag) {
+        return {tag,dataset:{},children:[],append(...nodes){this.children.push(...nodes);},
+            replaceChildren(){this.children=[];},setAttribute(){},
+            contains(node){return this===node||this.children.some(c=>c.contains(node));},
+            querySelector(selector){return this.children.find(c=>selector.includes('"'+c.dataset.candidateAction+'"'))||
+                this.children.map(c=>c.querySelector(selector)).find(Boolean);},
+            focus(){document.activeElement=this;}};
+    }
+    element=(tag)=>fakeNode(tag);
+    Object.assign($("candidate-list"),fakeNode("tbody"));
+    $("lasso-toggle").focus=function(){document.activeElement=this;};
+    catalog=[{id:"a",name:"A"},{id:"b",name:"B"},{id:"c",name:"C"}];
+    candidateSelection.clear();for(const id of ["a","b","c"])candidateSelection.add(id);
+    renderCandidates();
+    $("candidate-list").children[1].querySelector('[data-candidate-action="deselect"]').focus();
+    renderCandidates();`);
+    assert.equal(run('$("candidate-list").children[1].contains(document.activeElement)'),true);
+    run('candidateSelection.delete("b");renderCandidates()');
+    assert.equal(run('$("candidate-list").children[1].contains(document.activeElement)'),true);
+    assert.equal(run('document.activeElement.dataset.candidateAction'),"deselect");
+    run('candidateSelection.delete("c");renderCandidates()');
+    assert.equal(run('$("candidate-list").children[0].contains(document.activeElement)'),true);
+    run('candidateSelection.delete("a");renderCandidates()');
+    assert.equal(run('document.activeElement===$("lasso-toggle")'),true);
+});
+
+test("map filter updates remove and restore markers without clearing selection",()=>{
+    setup();
+    run(`catalog=[{id:"a",name:"Museum",location:"Zurich"},{id:"b",name:"Park",location:"Bern"}];
+        catalogMarkers.set("a",{id:"a"});catalogMarkers.set("b",{id:"b"});
+        globalThis.visibleMarkers=new Set(catalogMarkers.values());
+        catalogLayer={hasLayer:m=>visibleMarkers.has(m),addLayer:m=>visibleMarkers.add(m),removeLayer:m=>visibleMarkers.delete(m)};
+        candidateSelection.add("a");$("map-search").value="Bern";updateMapFilters();`);
+    assert.equal(run("visibleMarkers.has(catalogMarkers.get('a'))"),false);
+    assert.equal(run("candidateSelection.has('a')"),true);
+    run('$("map-search").value="";updateMapFilters()');
+    assert.equal(run("visibleMarkers.size"),2);
+});
+
+test("lasso pointer lifecycle selects eligible points and restores navigation",()=>{
+    setup();
+    context.LassoGeometry=require("../src/web/lasso-geometry.js");
+    run(`globalThis.events={};globalThis.mapEvents={};globalThis.keys={};
+    globalThis.container={classList:{toggle(){}},addEventListener(type,fn){(events[type]??=[]).push(fn);},setPointerCapture(id){this.capture=id;},hasPointerCapture(id){return this.capture===id;},releasePointerCapture(){this.capture=null;}};
+    document.addEventListener=(type,fn)=>keys[type]=fn;
+    globalThis.nav={on:true,enabled(){return this.on;},disable(){this.on=false;},enable(){this.on=true;}};
+    globalThis.offNav={...nav,on:false};
+    globalThis.L={point(x,y){return {x,y,distanceTo(p){return Math.hypot(x-p.x,y-p.y);}};},polyline(){return {addTo(){return this;},setLatLngs(){},remove(){}};}};
+    map={getContainer:()=>container,on:(types,fn)=>types.split(" ").forEach(t=>mapEvents[t]=fn),hasLayer:()=>true,stop(){},closePopup(){},dragging:nav,keyboard:offNav,getSize:()=>({x:100,y:100}),mouseEventToContainerPoint:e=>e,containerPointToLatLng:p=>p,latLngToContainerPoint:p=>({x:p[1],y:p[0]})};
+    catalog=["inside","filtered","planned","outside"].map((id,i)=>({id,name:id,location:id,tags:i===1?["other"]:["yes"],coordinates:{location:id,latitude:i===3?80:10,longitude:10}}));
+    working.stops=[{destination_id:"planned"}];$("candidate-tag").value="yes";
+    updateCandidates=()=>{};
+    globalThis.emit=(type,x=0,y=0,id=1)=>{const e={x,y,pointerId:id,isPrimary:true,button:0,target:{closest:()=>null},preventDefault(){},stopImmediatePropagation(){}};for(const fn of events[type]||[])fn(e);};
+    initializeLasso();setLassoMode(true);
+    emit("pointerdown",0,0);emit("pointermove",20,0);emit("pointermove",90,90,2);emit("pointermove",20,20);emit("pointerup",0,20);`);
+    assert.equal(run("JSON.stringify([...candidateSelection])"),'["inside"]');
+    assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
+    run('setLassoMode(true);emit("pointerdown",0,0);emit("pointerup",1,1)');
+    assert.equal(run("candidateSelection.size"),1);
+    run(`setLassoMode(true);for(const fn of events.click)fn({target:{closest:selector=>selector===".leaflet-control-zoom"},detail:0});`);
+    assert.equal(run("!lassoMode && nav.on && !offNav.on"),true);
+    for(const cancel of ['emit("pointercancel")','keys.keydown({key:"Escape"})','mapEvents.zoomstart()']){
+        run('setLassoMode(true);emit("pointerdown",0,0);'+cancel);
+        assert.equal(run("nav.on && !offNav.on && !lassoMode && !lassoStroke && !lassoOutline"),true);
+        assert.equal(run("candidateSelection.size"),1);
+    }
+});
