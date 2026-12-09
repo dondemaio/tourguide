@@ -529,7 +529,7 @@ function initializeExchange() {
     $("import-clear").onclick=()=>{selected.clear();render();};
     $("import-commit").onclick=()=>execute(async()=>{
         if(!selected.size)return;
-        const results=await request("/api/import/commit","POST",{candidates,selected_indices:[...selected]});
+        const results=await request("/api/import/commit","POST",{candidates:candidates.filter(c=>selected.has(c.index)),selected_indices:[...selected]});
         const byIndex=new Map(results.map(c=>[c.index,c]));
         candidates=candidates.map(c=>byIndex.get(c.index)||c);selected.clear();
         status(results.filter(c=>c.status==="added").length+" imported; "+results.filter(c=>c.status!=="added").length+" rejected.");
