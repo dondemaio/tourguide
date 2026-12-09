@@ -15,3 +15,7 @@ Date inputs display dd/mm/yyyy and support native calendar selection or manual s
 ## Coordinate verification
 
 The editor displays copyable read-only latitude and longitude, source, optional matched address and a Leaflet map. Resolve checks the current unsaved address; saving a successful preview reuses it. Changing the address clears the preview. Cancel discards it. New and changed addresses are resolved on save; failure leaves the record saved and unresolved with a catalog notice. A matched address is not proof of correctness. Existing coordinates without a matched address can be checked using Resolve. Manual marker movement is deferred. Map tiles are external; coordinate editing remains usable without Leaflet.
+
+## Import and export
+
+Open Import / export from the catalog toolbar. Choose YAML or CSV and a file, review candidate statuses and record details, select new records and commit. Existing IDs, conflicts, possible duplicates and invalid records are not imported. Commit rechecks the current catalog; no existing records are overwritten. CSV imports are drafts and preserve raw hours; YAML is the lossless exchange format. Export the entire catalog or the current search/status filter. Review state is temporary, not a persistent inbox. Manual save checks normalized name, location and provider IDs against the current catalog and asks for confirmation for possible duplicates; existing unique-name constraints remain in force. Distinct destinations sharing an address can be saved manually after confirmation.
