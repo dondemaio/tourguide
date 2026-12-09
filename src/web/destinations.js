@@ -476,8 +476,8 @@ function initialize() {
     run(async()=>{await refresh();notice("Catalog loaded.");});
 }
 try {
-    initialize();
     initializeExchange();
+    initialize();
 } catch (error) {
     console.error("Destination catalog initialization failed", error);
     const status = $("notice");
@@ -497,7 +497,7 @@ function initializeExchange() {
             const record=candidate.record;
             const label=el("label");
             const check=checkbox(selected.has(candidate.index),"Select row "+(candidate.index+1),checked=>{if(checked)selected.add(candidate.index);else selected.delete(candidate.index);sync();});
-            check.disabled=candidate.status!=="new";
+            check.disabled=exchangeBusy||candidate.status!=="new";
             label.append(check,el("strong"," "+(record?.name||"Row "+(candidate.index+1))+" — "+candidate.status));
             row.append(label,el("p",record?.location||""),el("p",candidate.message||""));
             if(record){const details=el("details");details.append(el("summary","Record details"),el("pre",JSON.stringify(record,null,2)));row.append(details);}
@@ -508,7 +508,7 @@ function initializeExchange() {
     const sync=()=>{$("import-commit").disabled=exchangeBusy||!selected.size;$("import-select").disabled=exchangeBusy||!candidates.some(c=>c.status==="new");$("import-clear").disabled=exchangeBusy||!selected.size;};
     let exchangeBusy=false;
     const execute=async action=>{
-        if(exchangeBusy)return;
+        if(exchangeBusy||busy)return;
         exchangeBusy=true;
         const controls=[...$("exchange-view").querySelectorAll("button,input,select")];
         const enabled=controls.filter(c=>!c.disabled);enabled.forEach(c=>c.disabled=true);
@@ -519,7 +519,7 @@ function initializeExchange() {
     $("exchange-close").onclick=()=>{if(exchangeBusy)return;$("exchange-view").hidden=true;$("catalog-view").hidden=false;$("exchange-open").focus();};
     $("import-file").onchange=reset;$("import-format").onchange=reset;
     $("import-review").onclick=()=>execute(async()=>{
-        candidates=[];selected.clear();
+        reset();
         const file=$("import-file").files[0];if(!file)throw Error("Choose a file first.");
         if(file.size>2000000)throw Error("Import exceeds 2 MB.");
         candidates=await request("/api/import/review","POST",{format:$("import-format").value,content:await file.text()});
