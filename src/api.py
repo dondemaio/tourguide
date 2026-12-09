@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 from saved_plans import StrictModel, Plan, validate_plan
 from planning import PlanValidationError, prepare_plan
-from destinations import resolve_plan, duplicate_matches
+from destinations import resolve_plan, duplicate_matches, validate_destination
 
 
 class SavedPlanRequest(StrictModel):
@@ -157,7 +157,7 @@ def create_app(application=None):
 
     @app.post("/api/destinations/duplicate-check")
     def check_duplicates(record: dict, request: Request):
-        return duplicate_matches(record, service(request).list_destinations())
+        return duplicate_matches(validate_destination(record), service(request).list_destinations())
 
     @app.post("/api/destinations/preview-coordinates")
     def preview_coordinates(body: CoordinatePreviewRequest, request: Request):
