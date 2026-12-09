@@ -84,3 +84,11 @@ def test_url_safe_destination_id(client):
     assert client.get("/api/destinations/museum-123_a.v2").json() == record
     assert client.put("/api/destinations/museum-123_a.v2", json=record).status_code == 200
     assert client.delete("/api/destinations/museum-123_a.v2").status_code == 204
+
+
+def test_import_review_tampering_rejected(client):
+    candidates = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,Example\n"}).json()
+    candidates[0]["record"]["name"] = "Changed"
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 422
+    assert client.get("/api/destinations").json() == []
