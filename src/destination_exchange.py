@@ -42,7 +42,7 @@ def parse_csv_candidates(text):
     """Return candidate records, preserving unverified hours and notes."""
     if len(text.encode("utf-8")) > MAX_INPUT:
         raise ValueError("Import exceeds size limit")
-    text = text.removeprefix("\ufeff")
+    text = text.removeprefix("\ufeff").lstrip("\r\n")
     with _CSV_LOCK:
         previous = csv.field_size_limit(MAX_INPUT)
         try:
@@ -106,10 +106,10 @@ def _review_records(records, repository):
             else:
                 status = "new"
             seen.add(key)
-            if status in ("new", "potential_duplicate"):
+            if status == "new":
                 existing[key] = record
             candidates.append(ImportCandidate(index, status, record, "; ".join(m["name"] + " (" + ", ".join(m["reasons"]) + ")" for m in matches) if status == "potential_duplicate" else ""))
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             candidates.append(ImportCandidate(index, "invalid", None, str(exc)))
     return candidates
 
