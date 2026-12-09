@@ -123,6 +123,27 @@ def destination_name_key(name):
     return name.strip().casefold()
 
 
+def duplicate_matches(record, records):
+    """Shared identity and possible-duplicate checks; co-location alone is not identity."""
+    def key(value):
+        return " ".join((value or "").casefold().split())
+    matches = []
+    for other in records:
+        if other["id"] == record.get("id"):
+            continue
+        reasons = []
+        if key(record.get("name")) and key(record.get("name")) == key(other.get("name")):
+            reasons.append("name")
+        if key(record.get("location")) and key(record.get("location")) == key(other.get("location")):
+            reasons.append("location")
+        if any(value and other.get("provider_ids", {}).get(provider) == value
+               for provider, value in record.get("provider_ids", {}).items()):
+            reasons.append("provider ID")
+        if reasons:
+            matches.append({"id": other["id"], "name": other["name"], "location": other.get("location"), "reasons": reasons})
+    return matches
+
+
 def require_unique_name(record, records):
     if any(existing["id"] != record["id"]
            and destination_name_key(existing["name"]) == destination_name_key(record["name"])
