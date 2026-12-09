@@ -92,3 +92,37 @@ def test_import_review_tampering_rejected(client):
     response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
     assert response.status_code == 422
     assert client.get("/api/destinations").json() == []
+
+
+@pytest.mark.parametrize("change", ["status", "index", "signature", "duplicate", "unknown", "duplicate_selection"])
+def test_invalid_import_commit_contract(client, change):
+    candidates = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,Example\n"}).json()
+    selected = [0]
+    if change == "status":
+        candidates[0]["status"] = "identical"
+    elif change == "index":
+        candidates[0]["index"] = 1
+    elif change == "signature":
+        candidates[0].pop("review_signature")
+    elif change == "duplicate":
+        candidates.append(candidates[0].copy())
+    elif change == "unknown":
+        selected = [1]
+    else:
+        selected = [0, 0]
+    assert client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": selected}).status_code == 422
+    assert client.get("/api/destinations").json() == []
+
+
+def test_blocked_candidate_does_not_block_unrelated_candidate(client):
+    assert client.post("/api/destinations", json={"id": "existing", "name": "Museum", "location": "A", "draft": True}).status_code == 201
+    response = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,B\nGallery,B\n"})
+    assert [row["status"] for row in response.json()] == ["potential_duplicate", "new"]
+
+
+def test_duplicate_check_accepts_coordinate_removal(client):
+    record = {"id": "a", "name": "Museum", "location": "A", "draft": True, "coordinates": {"latitude": 1, "longitude": 2, "location": "A", "source": "manual"}}
+    assert client.post("/api/destinations", json=record).status_code == 201
+    record["coordinates"] = None
+    assert client.post("/api/destinations/duplicate-check", json=record).json() == []
+    assert client.put("/api/destinations/a", json=record).status_code == 200
