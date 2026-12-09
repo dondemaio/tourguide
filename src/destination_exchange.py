@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import yaml
 
-from destinations import destination_name_key, validate_destination, validate_completeness
+from destinations import duplicate_matches, validate_destination, validate_completeness
 
 
 FIELDS = ("name", "address", "website", "opening hours", "notes", "draft")
@@ -78,7 +78,11 @@ def parse_csv_candidates(text):
 
 
 def review_import(text, format, repository):
-    return _review_records(_parse(text, format), repository)
+    return review_records(_parse(text, format), repository)
+
+
+def review_records(records, repository):
+    return _review_records(records, repository)
 
 
 def _review_records(records, repository):
@@ -96,16 +100,14 @@ def _review_records(records, repository):
                 status = "duplicate_in_import"
             elif key in existing:
                 status = "identical" if record == existing[key] else "conflict"
-            elif any(destination_name_key(record["name"]) == destination_name_key(other["name"])
-                     or (record.get("location") and record["location"] == other.get("location"))
-                     for other in existing.values()):
+            elif duplicate_matches(record, existing.values()):
                 status = "potential_duplicate"
             else:
                 status = "new"
             seen.add(key)
             if status == "new":
                 existing[key] = record
-            candidates.append(ImportCandidate(index, status, record))
+            candidates.append(ImportCandidate(index, status, record, "; ".join(m["name"] + " (" + ", ".join(m["reasons"]) + ")" for m in duplicate_matches(record, existing.values())) if status == "potential_duplicate" else ""))
         except (ValueError, TypeError) as exc:
             candidates.append(ImportCandidate(index, "invalid", None, str(exc)))
     return candidates
