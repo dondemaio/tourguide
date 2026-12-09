@@ -105,7 +105,7 @@ def _review_records(records, repository):
             else:
                 status = "new"
             seen.add(key)
-            if status == "new":
+            if status in ("new", "potential_duplicate"):
                 existing[key] = record
             candidates.append(ImportCandidate(index, status, record, "; ".join(m["name"] + " (" + ", ".join(m["reasons"]) + ")" for m in duplicate_matches(record, existing.values())) if status == "potential_duplicate" else ""))
         except (ValueError, TypeError) as exc:
