@@ -519,7 +519,7 @@ function initializeExchange() {
     $("exchange-close").onclick=()=>{if(exchangeBusy)return;$("exchange-view").hidden=true;$("catalog-view").hidden=false;$("exchange-open").focus();};
     $("import-file").onchange=reset;$("import-format").onchange=reset;
     $("import-review").onclick=()=>execute(async()=>{
-        reset();
+        candidates=[];selected.clear();
         const file=$("import-file").files[0];if(!file)throw Error("Choose a file first.");
         if(file.size>2000000)throw Error("Import exceeds 2 MB.");
         candidates=await request("/api/import/review","POST",{format:$("import-format").value,content:await file.text()});
