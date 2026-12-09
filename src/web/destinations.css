@@ -54,3 +54,5 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 .catalog-toolbar #notice {max-height:15vh;overflow:auto;overflow-wrap:anywhere;}
 .catalog-toolbar #count {margin-bottom:0;}
 @media(max-height:450px){.catalog-toolbar {position:static;}}
+
+#import-results {max-height:55vh;overflow:auto;} #import-results article {border-bottom:1px solid #dce4e6;padding:10px 0;overflow-wrap:anywhere;} #import-results pre {white-space:pre-wrap;overflow-wrap:anywhere;} #exchange-view {max-width:1200px;margin:auto;}
