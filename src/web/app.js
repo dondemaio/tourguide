@@ -37,7 +37,9 @@ function element(tag, text) {
 async function request(url, options) {
     const response = await fetch(url, options);
     if (response.status === 204) return null;
-    const data = await response.json();
+    let data;
+    try { data = await response.json(); }
+    catch (error) { throw new Error(`Unexpected server response (HTTP ${response.status})`); }
     if (!response.ok) {
         const error = new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
         error.issues = data.issues || (Array.isArray(data.detail) ? data.detail.map(i=>({field:i.loc.filter(p=>p!=="body" && p!=="plan").join("."),message:i.msg,severity:"error"})) : []);
@@ -573,7 +575,7 @@ function choose(key, preserveCandidates=false) {
     baseline = fingerprint([$("plan-name").value, working, $("plan-date").value]);
     renderEditor();
     updateState();
-    status("Plan loaded. Calculate to update results.");
+    status(record ? "Plan loaded. Calculate to update results." : "New unsaved plan.");
     scheduleValidation();
 }
 function clockPicker(parent,label,value,change,key,allowMidnight=false) {
