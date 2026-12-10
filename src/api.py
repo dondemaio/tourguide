@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 import hashlib
 import hmac
 import json
@@ -94,6 +95,11 @@ def create_app(application=None):
 
     def service(request: Request):
         return request.app.state.application
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_error(request, exc):
+        logger.error("Catalog database operation failed: %s", exc)
+        return JSONResponse(status_code=503, content={"detail": "Catalog database unavailable; check the database and restart Tourguide"})
 
     @app.exception_handler(PlanValidationError)
     async def invalid_plan(request, exc):
