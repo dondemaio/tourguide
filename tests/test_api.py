@@ -44,14 +44,14 @@ def test_invalid_destination(client):
 
 def test_import_and_export(client):
     response = client.post("/api/import/review", json={
-        "format": "csv", "content": "Name,Address\nMuseum,Example\n"})
+        "format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"})
     assert response.status_code == 200
     candidates = response.json()
     assert candidates[0]["status"] == "new"
     response = client.post("/api/import/commit", json={
         "candidates": candidates, "selected_indices": [0]})
     assert response.json()[0]["status"] == "added"
-    assert "Museum" in client.post("/api/export", json={"format": "csv"}).text
+    assert "Museum" in client.post("/api/export", json={"format": "yaml"}).text
 
 
 def test_route_contract(client, monkeypatch):
@@ -87,7 +87,7 @@ def test_url_safe_destination_id(client):
 
 
 def test_import_review_tampering_rejected(client):
-    candidates = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,Example\n"}).json()
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"}).json()
     candidates[0]["record"]["name"] = "Changed"
     response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
     assert response.status_code == 422
@@ -96,7 +96,7 @@ def test_import_review_tampering_rejected(client):
 
 @pytest.mark.parametrize("change", ["status", "index", "signature", "duplicate", "unknown", "duplicate_selection"])
 def test_invalid_import_commit_contract(client, change):
-    candidates = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,Example\n"}).json()
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"}).json()
     selected = [0]
     if change == "status":
         candidates[0]["status"] = "identical"
@@ -116,7 +116,7 @@ def test_invalid_import_commit_contract(client, change):
 
 def test_blocked_candidate_does_not_block_unrelated_candidate(client):
     assert client.post("/api/destinations", json={"id": "existing", "name": "Museum", "location": "A", "draft": True}).status_code == 201
-    response = client.post("/api/import/review", json={"format": "csv", "content": "Name,Address\nMuseum,B\nGallery,B\n"})
+    response = client.post("/api/import/review", json={"format": "yaml", "content": "- {name: Museum, location: B, draft: true}\n- {name: Gallery, location: B, draft: true}\n"})
     assert [row["status"] for row in response.json()] == ["potential_duplicate", "new"]
 
 
