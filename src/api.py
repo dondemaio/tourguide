@@ -86,6 +86,16 @@ def create_app(application=None):
         signature = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
         return encoded + "." + signature
 
+    def browser_value(value):
+        # JavaScript represents JSON numbers as IEEE-754 doubles.
+        if type(value) is int and abs(value) > 2**53:
+            return int(float(value))
+        if isinstance(value, dict):
+            return {key: browser_value(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [browser_value(item) for item in value]
+        return value
+
     def verified_candidate(token):
         try:
             encoded, signature = token.split(".", 1)
@@ -246,7 +256,7 @@ def create_app(application=None):
         for candidate in body.candidates:
             payload = candidate.model_dump(exclude={"review_signature"})
             original = verified_candidate(candidate.review_signature)
-            if candidate.index in seen or payload != original:
+            if candidate.index in seen or payload != original and payload != browser_value(original):
                 raise ValueError("Invalid or expired import review; review the file again")
             seen.add(candidate.index)
             candidates.append(ImportCandidate(**original))
