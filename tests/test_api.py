@@ -149,3 +149,27 @@ def test_exchange_resources(client):
     candidates = client.post("/api/import/review", json={"format": "yaml", "content": example}).json()
     assert all(row["status"] == "new" for row in candidates)
     assert client.get("/api/import/resources/unknown").status_code == 404
+
+
+def test_import_large_integer_roundtrip(client):
+    content = "- {name: Museum, draft: true, provenance: {number: 9007199254740993}}"
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": content}).json()
+    candidates[0]["record"]["provenance"]["number"] = 9007199254740992
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 200
+    assert response.json()[0]["status"] == "added"
+    assert client.get("/api/destinations").json()[0]["provenance"]["number"] == 9007199254740993
+
+
+def test_exchange_schema(client):
+    import yaml
+    from jsonschema import Draft202012Validator, FormatChecker
+    schema = client.get("/api/import/resources/schema").json()
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    example = yaml.safe_load(client.get("/api/import/resources/example").text)
+    validator.validate(example)
+    assert not validator.is_valid([{"id": "a", "name": "Museum", "draft": True}])
+    assert not validator.is_valid([{"name": "Museum"}])
+    assert not validator.is_valid([{"name": "Museum", "draft": True, "provenance": {"candidate": {"notes": 1}}}])
+    assert validator.is_valid([{"name": "Museum", "location": "A", "opening_hours": [{"days": ["Mon", "Tuesday"], "times": ["09:00-18:00"]}]}])
