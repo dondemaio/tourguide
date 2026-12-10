@@ -517,12 +517,12 @@ function initializeExchange() {
     const reset=()=>{candidates=[];selected.clear();status("");render();};
     $("exchange-open").onclick=()=>{if(busy)return;sync();$("catalog-view").hidden=true;$("exchange-view").hidden=false;window.scrollTo(0,0);$("exchange-close").focus();};
     $("exchange-close").onclick=()=>{if(exchangeBusy)return;$("exchange-view").hidden=true;$("catalog-view").hidden=false;$("exchange-open").focus();};
-    $("import-file").onchange=reset;$("import-format").onchange=reset;
+    $("import-file").onchange=reset;
     $("import-review").onclick=()=>execute(async()=>{
         reset();
         const file=$("import-file").files[0];if(!file)throw Error("Choose a file first.");
         if(file.size>2000000)throw Error("Import exceeds 2 MB.");
-        candidates=await request("/api/import/review","POST",{format:$("import-format").value,content:await file.text()});
+        candidates=await request("/api/import/review","POST",{format:"yaml",content:await file.text()});
         status(candidates.length+" candidates reviewed. Select new records to import.");
     });
     $("import-select").onclick=()=>{selected=new Set(candidates.filter(c=>c.status==="new").map(c=>c.index));render();};
@@ -536,9 +536,9 @@ function initializeExchange() {
         try { await refresh(); } catch(error) { status($("exchange-status").textContent + " Catalog refresh failed: " + error.message); }
     });
     $("export-download").onclick=()=>execute(async()=>{
-        const format=$("export-format").value;
+        const format="yaml";
         const content=await request("/api/export","POST",{format,ids:$("export-scope").value==="filtered"?filtered().map(r=>r.id):null});
-        const url=URL.createObjectURL(new Blob([content],{type:format==="csv"?"text/csv":"application/yaml"}));
+        const url=URL.createObjectURL(new Blob([content],{type:"application/yaml"}));
         const link=el("a");link.href=url;link.download="tourguide-destinations."+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
         status("Export downloaded.");
     });
