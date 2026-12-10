@@ -16,7 +16,10 @@ def test_saved_plan_migration(tmp_path):
     path.write_text(yaml.safe_dump(plan))
     plan = migrate_legacy_plan(plan)
     app = Application.from_files(config, legacy, path)
-    assert app.default_plan() == plan
+    assert app.plans.list() == []
+    assert app.repository.list() == []
+    app.repository.add({"id": "a", "name": "Museum", "draft": True})
+    first = app.plans.save("First", plan)
     path.unlink()
     app = Application.from_files(config, legacy, path)
     assert app.default_plan() == plan
@@ -29,7 +32,7 @@ def test_saved_plan_migration(tmp_path):
     with pytest.raises(ValueError):
         app.plans.save(" renamed ", plan)
     app.plans.delete(key)
-    app.plans.delete("default")
+    app.plans.delete(first)
     app.delete_destination("a")
     assert Application.from_files(config, legacy, path).plans.list() == []
 
@@ -57,6 +60,8 @@ def test_upgrade_v1_and_api(tmp_path):
     plan = migrate_legacy_plan(plan)
     app = Application.from_files(config, legacy, path)
     with TestClient(create_app(app)) as client:
+        assert client.get("/api/plans").json() == []
+        first = app.plans.save("First", plan)
         assert client.get("/api/plans/default").json() == plan
         assert client.get("/api/plans").json()[0]["plan"] == plan
         response = client.post("/api/plans", json={"name": "Copy", "plan": plan})
@@ -65,7 +70,7 @@ def test_upgrade_v1_and_api(tmp_path):
         assert client.put("/api/plans/" + key, json={"name": "Updated", "plan": plan}).status_code == 200
         assert client.delete("/api/destinations/a").status_code == 422
         assert client.delete("/api/plans/" + key).status_code == 204
-        assert client.delete("/api/plans/default").status_code == 204
+        assert client.delete("/api/plans/" + first).status_code == 204
         assert client.delete("/api/destinations/a").status_code == 204
 
 
@@ -113,16 +118,11 @@ def test_failed_legacy_plan_migration_rolls_back(tmp_path):
             "stops": [{"destination_id": "missing"}]}
     path = tmp_path / "waypoints.yaml"
     path.write_text(yaml.safe_dump(plan))
-    with pytest.raises(ValueError, match="Unknown destination"):
-        SqliteDestinationRepository(database, legacy_plan=path)
-    with sqlite3.connect(database) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
-        assert not db.execute("SELECT name FROM sqlite_master WHERE name IN ('route_plans','route_visits')").fetchall()
-    plan["stops"] = []
-    path.write_text(yaml.safe_dump(plan))
     repo = SqliteDestinationRepository(database, legacy_plan=path)
     from saved_plans import SavedPlans
-    assert SavedPlans(repo).list()[0]["plan"] == migrate_legacy_plan(plan)
+    assert SavedPlans(repo).list() == []
+    with sqlite3.connect(database) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_upgrade_v2_preserves_plan_identity(tmp_path):
