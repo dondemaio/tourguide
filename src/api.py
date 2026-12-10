@@ -45,7 +45,7 @@ class CoordinateMaintenanceRequest(StrictModel):
 
 class ImportRequest(StrictModel):
     content: str = Field(max_length=2_000_000)
-    format: Literal["yaml", "csv"]
+    format: Literal["yaml"]
 
 
 class Candidate(StrictModel):
@@ -62,7 +62,7 @@ class CommitRequest(StrictModel):
 
 
 class ExportRequest(StrictModel):
-    format: Literal["yaml", "csv"]
+    format: Literal["yaml"]
     ids: list[str] | None = None
 
 
@@ -233,7 +233,7 @@ def create_app(application=None):
     @app.post("/api/export")
     def export(body: ExportRequest, request: Request):
         content = service(request).export(body.format, body.ids)
-        return PlainTextResponse(content, media_type="text/csv" if body.format == "csv" else "application/yaml")
+        return PlainTextResponse(content, media_type="application/yaml")
 
     return app
 
