@@ -1,7 +1,8 @@
-# Destination exchange format
+# Destination exchange resources
 
-Import and export use a YAML list of destination business records, not a database dump. Never include internal IDs. Tourguide assigns IDs when importing. Names are required and must be nonempty. Regular destinations require a location and at least one nonempty opening interval; use draft: true for incomplete information. Do not invent addresses, coordinates or hours. Unknown fields are rejected.
+The canonical resources are shipped with the application:
 
-Use the accompanying JSON Schema and example for the supported fields. Opening hours use weekday abbreviations mon through sun (full English names also accepted), with quoted HH:MM-HH:MM intervals. Split overnight intervals at midnight; 24:00 is permitted only as an end. Empty times means closed. Intervals must not overlap. A week_of_month from 1 to 5 overrides the regular weekday schedule for that occurrence. Date exceptions override recurring rules; end_date is inclusive and must not precede date. Date exceptions cannot overlap. Quote ISO dates. Coordinates must match the exact location string and include their source. Provider IDs are strings. Provenance must contain JSON-compatible values; its optional candidate mapping must have string values.
-
-Review before committing. Only new records can be imported; existing records are never overwritten. Matching names, locations or provider IDs may block imports for duplicate review. Export does not include route plans or internal IDs.
+- [Format specification](../src/resources/exchange/destinations/format.md)
+- [JSON Schema](../src/resources/exchange/destinations/schema.json)
+- [Example YAML](../src/resources/exchange/destinations/example.yaml)
+- [AI conversion instructions](../src/resources/exchange/destinations/ai_instructions.md)
