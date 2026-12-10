@@ -89,7 +89,10 @@ def create_app(application=None):
     def browser_value(value):
         # JavaScript represents JSON numbers as IEEE-754 doubles.
         if type(value) is int and abs(value) > 2**53:
-            return int(float(value))
+            try:
+                return int(float(value))
+            except OverflowError:
+                return None
         if isinstance(value, dict):
             return {key: browser_value(item) for key, item in value.items()}
         if isinstance(value, list):
@@ -256,7 +259,7 @@ def create_app(application=None):
         for candidate in body.candidates:
             payload = candidate.model_dump(exclude={"review_signature"})
             original = verified_candidate(candidate.review_signature)
-            if candidate.index in seen or payload != original and payload != browser_value(original):
+            if candidate.index in seen or (payload != original and payload != browser_value(original)):
                 raise ValueError("Invalid or expired import review; review the file again")
             seen.add(candidate.index)
             candidates.append(ImportCandidate(**original))
