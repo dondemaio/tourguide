@@ -498,8 +498,9 @@ function initializeExchange() {
                 const response=await fetch("/api/import/resources/"+button.dataset.copyResource);
                 if(!response.ok)throw Error("Could not load format resource");
                 const content=await response.text();
-                if(navigator.clipboard && window.isSecureContext)await navigator.clipboard.writeText(content);
-                else {
+                let copied=false;
+                if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(content);copied=true;}catch(error){/* Try legacy clipboard fallback. */}}
+                if(!copied) {
                     const input=el("textarea");input.value=content;input.style.position="fixed";input.style.opacity="0";document.body.append(input);input.select();
                     try{if(!document.execCommand("copy"))throw Error("Clipboard unavailable");}finally{input.remove();button.focus();}
                 }
