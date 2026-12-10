@@ -13,13 +13,14 @@ class SqliteDestinationRepository:
     def __init__(self, path, legacy_repository=None, legacy_plan=None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._transaction(write=True) as db:
+        with self._transaction(write=True, initialize=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             migrate(db, version, legacy_repository, self._insert, legacy_plan)
 
     @contextmanager
-    def _transaction(self, write=False):
-        db = sqlite3.connect(self.path, timeout=30)
+    def _transaction(self, write=False, initialize=False):
+        uri = self.path.resolve().as_uri() + ('?mode=rwc' if initialize else '?mode=rw')
+        db = sqlite3.connect(uri, uri=True, timeout=30)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys = ON")
