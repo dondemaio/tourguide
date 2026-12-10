@@ -136,3 +136,10 @@ def test_csv_not_supported(repository):
         review_import("Name\nMuseum", "csv", repository)
     with pytest.raises(ValueError, match="Unsupported exchange format"):
         export_destinations(repository, "csv")
+
+
+def test_provider_identity_conflict(repository):
+    repository.add({"id": "a", "name": "Museum", "draft": True, "provider_ids": {"osm": "123"}})
+    candidates = review_import("- {name: Renamed, draft: true, provider_ids: {osm: '123'}}", "yaml", repository)
+    assert candidates[0].status == "conflict"
+    assert commit_import(candidates, [0], repository)[0].status == "rejected"
