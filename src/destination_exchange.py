@@ -67,14 +67,14 @@ def _review_records(records, repository):
             elif key in existing:
                 status = "identical" if record == existing[key] else "conflict"
             elif matches:
-                status = "identical" if any(business_data(record) == business_data(existing[m["id"]]) for m in matches) else "potential_duplicate"
+                status = "identical" if any(business_data(record) == business_data(existing[m["id"]]) for m in matches) else ("conflict" if any("provider ID" in m["reasons"] for m in matches) else "potential_duplicate")
             else:
                 status = "new"
             seen.add(key)
             if status == "new":
                 existing[key] = record
                 accepted.append(record)
-            candidates.append(ImportCandidate(index, status, record, "; ".join(m["name"] + " (" + ", ".join(m["reasons"]) + ")" for m in matches) if status == "potential_duplicate" else ""))
+            candidates.append(ImportCandidate(index, status, record, "; ".join(m["name"] + " (" + ", ".join(m["reasons"]) + ")" for m in matches) if status in ("potential_duplicate", "conflict") else ""))
         except (ValueError, TypeError, RecursionError) as exc:
             candidates.append(ImportCandidate(index, "invalid", None, str(exc)))
     return candidates
