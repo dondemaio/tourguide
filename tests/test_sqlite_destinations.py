@@ -140,3 +140,14 @@ def test_date_range_migration_and_import(tmp_path, end_date):
     candidates = review_import(content.replace("- id: a\n  name:", "- name:").replace("Museum", "Gallery"), "yaml", repo)
     assert commit_import(candidates, [0], repo)[0].status == "added"
     assert SqliteDestinationRepository(path).get(candidates[0].record["id"])["opening_hours"] == expected
+
+
+def test_deleted_database_is_not_recreated(tmp_path):
+    import sqlite3
+    path = tmp_path / "catalog.db"
+    repo = SqliteDestinationRepository(path)
+    path.unlink()
+    with pytest.raises(sqlite3.OperationalError):
+        repo.list()
+    assert not path.exists()
+    assert SqliteDestinationRepository(path).list() == []
