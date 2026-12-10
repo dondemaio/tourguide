@@ -488,6 +488,26 @@ try {
 }
 
 function initializeExchange() {
+    const copyIcon='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+    for(const button of document.querySelectorAll("[data-copy-resource]")){
+        const label=button.getAttribute("aria-label");
+        button.innerHTML=copyIcon;button.title=label;
+        let timer;
+        button.onclick=async()=>{
+            try{
+                const response=await fetch("/api/import/resources/"+button.dataset.copyResource);
+                if(!response.ok)throw Error("Could not load format resource");
+                const content=await response.text();
+                if(navigator.clipboard && window.isSecureContext)await navigator.clipboard.writeText(content);
+                else {
+                    const input=el("textarea");input.value=content;input.style.position="fixed";input.style.opacity="0";document.body.append(input);input.select();
+                    try{if(!document.execCommand("copy"))throw Error("Clipboard unavailable");}finally{input.remove();button.focus();}
+                }
+                clearTimeout(timer);button.textContent="✓";button.title="Copied!";
+                timer=setTimeout(()=>{button.innerHTML=copyIcon;button.title=label;},2000);
+            }catch(error){$("exchange-status").textContent=error.message;}
+        };
+    }
     let candidates=[], selected=new Set();
     const status=message=>{$("exchange-status").textContent=message;};
     const render=()=>{
