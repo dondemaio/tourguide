@@ -126,3 +126,26 @@ def test_duplicate_check_accepts_coordinate_removal(client):
     record["coordinates"] = None
     assert client.post("/api/destinations/duplicate-check", json=record).json() == []
     assert client.put("/api/destinations/a", json=record).status_code == 200
+
+
+def test_import_numeric_roundtrip(client):
+    content = "- {name: Museum, location: A, draft: true, coordinates: {latitude: 1.0, longitude: 2.0, location: A, source: manual}}"
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": content}).json()
+    candidates[0]["record"]["coordinates"]["latitude"] = 1
+    candidates[0]["record"]["coordinates"]["longitude"] = 2
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 200
+    assert response.json()[0]["status"] == "added"
+
+
+def test_exchange_resources(client):
+    import yaml
+    for resource in ("format", "schema", "example", "instructions"):
+        response = client.get("/api/import/resources/" + resource)
+        assert response.status_code == 200
+        assert response.text.strip()
+    example = client.get("/api/import/resources/example").text
+    assert all("id" not in row for row in yaml.safe_load(example))
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": example}).json()
+    assert all(row["status"] == "new" for row in candidates)
+    assert client.get("/api/import/resources/unknown").status_code == 404
