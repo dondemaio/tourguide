@@ -1,5 +1,6 @@
 import logging
 import sqlite3
+import base64
 import hashlib
 import hmac
 import json
@@ -81,7 +82,19 @@ def create_app(application=None):
 
     def sign_candidate(candidate):
         payload = json.dumps(candidate, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        return hmac.new(review_secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
+        signature = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+        return encoded + "." + signature
+
+    def verified_candidate(token):
+        try:
+            encoded, signature = token.split(".", 1)
+            expected = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(signature, expected):
+                raise ValueError("Invalid signature")
+            return json.loads(base64.urlsafe_b64decode(encoded))
+        except (ValueError, UnicodeError, TypeError) as exc:
+            raise ValueError("Invalid or expired import review; review the file again") from exc
     web = Path(__file__).parent / "web"
     app.mount("/static", StaticFiles(directory=web), name="static")
 
@@ -232,10 +245,11 @@ def create_app(application=None):
         seen = set()
         for candidate in body.candidates:
             payload = candidate.model_dump(exclude={"review_signature"})
-            if candidate.index in seen or not hmac.compare_digest(candidate.review_signature.encode("utf-8"), sign_candidate(payload).encode("ascii")):
+            original = verified_candidate(candidate.review_signature)
+            if candidate.index in seen or payload != original:
                 raise ValueError("Invalid or expired import review; review the file again")
             seen.add(candidate.index)
-            candidates.append(ImportCandidate(**payload))
+            candidates.append(ImportCandidate(**original))
         if len(set(body.selected_indices)) != len(body.selected_indices):
             raise ValueError("Duplicate selected import index")
         if not set(body.selected_indices) <= seen:
