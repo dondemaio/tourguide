@@ -14,5 +14,5 @@ def test_review_detects_provider_duplicates():
         def list(self):
             return [{"id": "a", "name": "Old", "draft": True, "provider_ids": {"osm": "node/1"}}]
     result = review_records([{"id": "b", "name": "New", "draft": True, "provider_ids": {"osm": "node/1"}}], Repository())
-    assert result[0].status == "potential_duplicate"
+    assert result[0].status == "conflict"
     assert "provider ID" in result[0].message
