@@ -1,0 +1,1 @@
+Convert my source data into Tourguide destination YAML using the specification, JSON Schema and example below. Return only valid YAML, without Markdown fences or commentary. Do not invent missing facts, internal IDs, addresses, coordinates or opening hours. Mark incomplete destinations as drafts. Preserve relevant source information in notes or provenance when appropriate.
