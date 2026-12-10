@@ -210,15 +210,15 @@ def create_app(application=None):
 
     @app.get("/api/import/resources/{resource}")
     def import_resource(resource: str):
-        docs = Path(__file__).resolve().parent.parent / "docs"
-        files = {"format": "DESTINATION_FORMAT.md", "schema": "schemas/destination-import.schema.json", "example": "examples/destinations.yaml"}
+        resources = Path(__file__).resolve().parent / "resources" / "exchange" / "destinations"
+        files = {"format": "format.md", "schema": "schema.json", "example": "example.yaml"}
         if resource == "instructions":
-            content = "Convert my source data into Tourguide destination YAML. Return only valid YAML. Do not invent missing facts.\n\n"
-            content += "\n\n".join((docs / path).read_text(encoding="utf-8") for path in files.values())
+            content = (resources / "ai_instructions.md").read_text(encoding="utf-8") + "\n\n"
+            content += "\n\n".join((resources / path).read_text(encoding="utf-8") for path in files.values())
             return PlainTextResponse(content)
         if resource not in files:
             raise HTTPException(404, "Unknown format resource")
-        return PlainTextResponse((docs / files[resource]).read_text(encoding="utf-8"))
+        return PlainTextResponse((resources / files[resource]).read_text(encoding="utf-8"))
 
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
