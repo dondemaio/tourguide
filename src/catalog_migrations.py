@@ -1,8 +1,5 @@
-from destinations import validate_destination
-from saved_plans import insert_plan, migrate_legacy_plan
+from saved_plans import migrate_legacy_plan
 import json
-from pathlib import Path
-import yaml
 
 
 def migrate(db, version, legacy_repository, insert, legacy_plan=None):
@@ -21,9 +18,6 @@ def migrate(db, version, legacy_repository, insert, legacy_plan=None):
             position INTEGER NOT NULL, rule TEXT NOT NULL,
             PRIMARY KEY(destination_id, position)
         )""")
-        if legacy_repository is not None:
-            for record in legacy_repository.list():
-                insert(db, validate_destination(record))
         db.execute("PRAGMA user_version = 1")
 
     if version < 2:
@@ -37,10 +31,6 @@ def migrate(db, version, legacy_repository, insert, legacy_plan=None):
             destination_id TEXT NOT NULL REFERENCES destinations(id) ON DELETE RESTRICT,
             PRIMARY KEY(plan_id, position)
         )""")
-        if legacy_plan is not None and Path(legacy_plan).exists():
-            with Path(legacy_plan).open(encoding="utf-8") as stream:
-                plan = yaml.safe_load(stream)
-            insert_plan(db, "default", "Imported route", migrate_legacy_plan(plan))
         db.execute("PRAGMA user_version = 2")
 
     if version < 3:
