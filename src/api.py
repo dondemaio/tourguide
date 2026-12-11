@@ -257,8 +257,15 @@ def create_app(application=None):
     def discovery_search(body: DiscoveryRequest, request: Request):
         try:
             records = discover(body.query, body.bounds, body.polygon)
-        except (RequestException, RuntimeError) as exc:
-            raise HTTPException(status_code=502, detail="OpenStreetMap discovery provider unavailable or returned incomplete results; try again later") from exc
+        except RequestException as exc:
+            response = exc.response
+            code = response.status_code if response is not None else None
+            logger.warning("Discovery provider request failed: %s", exc)
+            detail = f"Overpass returned HTTP {code}" if code is not None else f"Overpass request failed ({type(exc).__name__})"
+            raise HTTPException(status_code=502, detail=detail + "; try again later") from exc
+        except RuntimeError as exc:
+            logger.warning("Discovery provider response failed: %s", exc)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         results = review_records(records, service(request).repository)
         payloads = [asdict(candidate) for candidate in results]
         return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
