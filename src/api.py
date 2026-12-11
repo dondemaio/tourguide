@@ -66,6 +66,7 @@ class CommitRequest(StrictModel):
 class DiscoveryRequest(StrictModel):
     query: str = Field(min_length=1, max_length=120)
     bounds: list[float] = Field(min_length=4, max_length=4)
+    polygon: list[list[float]] | None = Field(default=None, min_length=3, max_length=1000)
 
 
 class ExportRequest(StrictModel):
@@ -254,7 +255,10 @@ def create_app(application=None):
 
     @app.post("/api/discovery/search")
     def discovery_search(body: DiscoveryRequest, request: Request):
-        records = discover(body.query, body.bounds)
+        try:
+            records = discover(body.query, body.bounds, body.polygon)
+        except (RequestException, RuntimeError) as exc:
+            raise HTTPException(status_code=502, detail="OpenStreetMap discovery provider unavailable or returned incomplete results; try again later") from exc
         results = review_records(records, service(request).repository)
         payloads = [asdict(candidate) for candidate in results]
         return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
