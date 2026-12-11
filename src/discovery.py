@@ -1,4 +1,5 @@
 """OpenStreetMap discovery; independent of route calculation."""
+import logging
 import math
 import re
 from uuid import uuid4
@@ -15,6 +16,7 @@ ALIASES = {
     "supermarket": ("supermarket", "supermarkt", "supermarché", "supermercato"),
 }
 ENDPOINT = "https://overpass-api.de/api/interpreter"
+logger = logging.getLogger(__name__)
 
 
 def normalize_query(query):
@@ -132,13 +134,17 @@ def normalize_element(element):
 
 
 def discover(query, bounds, polygon=None):
-    response = requests.post(ENDPOINT, data={"data": build_query(query, bounds, polygon)}, timeout=(5, 30))
+    overpass_query = build_query(query, bounds, polygon)
+    logger.debug("Overpass query: %s", overpass_query)
+    response = requests.post(ENDPOINT, data={"data": overpass_query}, timeout=(5, 30))
     response.raise_for_status()
     payload = response.json()
+    if isinstance(payload, dict) and payload.get("remark"):
+        logger.warning("Overpass remark: %s", str(payload["remark"])[:2000])
+        raise RuntimeError("Overpass: " + str(payload["remark"])[:500])
     if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
-        raise RuntimeError("Invalid Overpass response")
-    if payload.get("remark"):
-        raise RuntimeError("Overpass returned an incomplete response")
+        logger.warning("Unexpected Overpass response: status=%s content_type=%s body=%r", response.status_code, response.headers.get("Content-Type"), response.text[:2000])
+        raise RuntimeError("Invalid Overpass response; see backend logs for response body")
     elements = payload["elements"]
     if len(elements) > 500:
         raise ValueError("Too many results; narrow the search area")
