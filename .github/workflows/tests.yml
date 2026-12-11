@@ -28,3 +28,11 @@ jobs:
       - run: node --test tests/*.test.cjs
 
       - run: node --check src/web/destinations.js
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Dockerfile.tourguide -t tourguide:test .
+      - name: Verify packaged exchange resources
+        run: |
+          docker run --rm --entrypoint python tourguide:test -c 'from pathlib import Path; import api; p = Path(api.__file__).parent / "resources/exchange/destinations"; assert all((p / name).is_file() for name in ("format.md", "schema.json", "example.yaml", "ai_instructions.md"))'
