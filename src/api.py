@@ -19,7 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from requests.exceptions import RequestException
 
 from application import Application
-from destination_exchange import ImportCandidate
+from destination_exchange import ImportCandidate, review_records
+from discovery import discover
 from solver import NoRouteFoundError
 
 
@@ -60,6 +61,11 @@ class Candidate(StrictModel):
 class CommitRequest(StrictModel):
     candidates: list[Candidate]
     selected_indices: list[int]
+
+
+class DiscoveryRequest(StrictModel):
+    query: str = Field(min_length=1, max_length=120)
+    bounds: tuple[float, float, float, float]
 
 
 class ExportRequest(StrictModel):
@@ -245,6 +251,13 @@ def create_app(application=None):
         if resource not in files:
             raise HTTPException(404, "Unknown format resource")
         return PlainTextResponse((resources / files[resource]).read_text(encoding="utf-8"))
+
+    @app.post("/api/discovery/search")
+    def discovery_search(body: DiscoveryRequest, request: Request):
+        records = discover(body.query, body.bounds)
+        results = review_records(records, service(request).repository)
+        payloads = [asdict(candidate) for candidate in results]
+        return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
 
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
