@@ -40,65 +40,28 @@ def test_yaml_exchange_roundtrip(repository, tmp_path):
     repository.add(record)
     other = YamlDestinationRepository(tmp_path / "other.yaml")
     candidates = review_import(export_destinations(repository, "yaml"), "yaml", other)
-    assert candidates[0].record == record
+    assert candidates[0].record["id"] != record["id"]
+    assert {k: v for k, v in candidates[0].record.items() if k != "id"} == {k: v for k, v in record.items() if k != "id"}
     assert commit_import(candidates, [0], other)[0].status == "added"
-    assert other.get("a") == record
+    assert other.get(candidates[0].record["id"]) == candidates[0].record
+    assert review_import(export_destinations(repository, "yaml"), "yaml", other)[0].status == "identical"
 
 
 def test_review_and_selective_commit(repository):
     repository.add({"id": "a", "name": "Existing", "draft": True})
-    records = [{"id": "a", "name": "Existing", "draft": True}, {"id": "a", "name": "Changed", "draft": True},
-               {"id": "b", "name": "New", "draft": True}, {"id": "c", "name": "Existing", "draft": True}, {}]
+    records = [{"name": "Existing", "draft": True}, {"name": "New", "draft": True},
+               {"name": "New", "draft": True}, {"name": "Existing", "draft": True, "notes": "Changed"}, {}]
     candidates = review_import(yaml.safe_dump(records), "yaml", repository)
-    assert [c.status for c in candidates] == ["identical", "duplicate_in_import", "new", "potential_duplicate", "invalid"]
-    assert commit_import(candidates, [2], repository)[0].status == "added"
+    assert [c.status for c in candidates] == ["identical", "new", "duplicate_in_import", "potential_duplicate", "invalid"]
+    assert commit_import(candidates, [1], repository)[0].status == "added"
     assert len(repository.list()) == 2
 
 
 def test_stale_review_cannot_overwrite(repository):
-    candidates = review_import("- id: a\n  name: First\n  draft: true\n", "yaml", repository)
-    repository.add({"id": "a", "name": "Second", "draft": True})
+    candidates = review_import("- name: First\n  draft: true\n", "yaml", repository)
+    repository.add({"id": "a", "name": "First", "draft": True})
     assert commit_import(candidates, [0], repository)[0].status == "rejected"
-    assert repository.get("a")["name"] == "Second"
-
-
-def test_csv_candidate_import(repository):
-    candidates = review_import("Name;Address;Website;Opening hours;Notes\nCafé;Bern;;Mon-Fri 9-18;Check hours\n", "csv", repository)
-    candidate = candidates[0]
-    assert candidate.status == "new"
-    assert candidate.record["name"] == "Café"
-    assert candidate.record["location"] == "Bern"
-    assert "opening_hours" not in candidate.record
-    assert candidate.record["provenance"]["candidate"]["opening hours"] == "Mon-Fri 9-18"
-    assert commit_import(candidates, [0], repository)[0].status == "added"
-    assert review_import("Name,Address\nCafé,Bern\n", "csv", repository)[0].status == "potential_duplicate"
-
-
-def test_csv_large_field(repository):
-    notes = "x" * 140000
-    candidates = review_import("Name,Notes\nMuseum," + notes + "\n", "csv", repository)
-    assert candidates[0].record["provenance"]["candidate"]["notes"] == notes
-
-
-def test_csv_incomplete_and_invalid_candidates(repository):
-    candidates = review_import("Name,Website,Notes\n,https://example.org,Check\n,,Only notes\n", "csv", repository)
-    assert candidates[0].status == "new"
-    assert candidates[1].status == "invalid"
-
-
-def test_csv_overview(repository):
-    repository.add({"id": "a", "name": "=Example", "draft": True, "opening_hours": [
-        {"days": ["Mon"], "times": ["09:00-12:00"]}]})
-    output = export_destinations(repository, "csv")
-    assert "name,address,website,opening hours,notes" in output
-    assert "'=Example" in output
-    assert "Mon: 09:00-12:00" in output
-    assert "provider_ids" not in output
-
-
-def test_csv_malformed_document(repository):
-    with pytest.raises(ValueError, match="Invalid CSV"):
-        review_import('Name,Notes\nMuseum,"unfinished', "csv", repository)
+    assert repository.get("a")["name"] == "First"
 
 
 @pytest.mark.parametrize("metadata", [
@@ -124,11 +87,6 @@ def test_resolve_uses_one_snapshot(repository, monkeypatch):
     snapshot.assert_called_once_with()
 
 
-def test_csv_formula_with_leading_spaces(repository):
-    repository.add({"id": "a", "name": "  =Example", "draft": True})
-    assert "'  =Example" in export_destinations(repository, "csv")
-
-
 def test_malformed_yaml_import(repository):
     with pytest.raises(ValueError, match="Invalid YAML"):
         review_import("- [", "yaml", repository)
@@ -137,8 +95,8 @@ def test_malformed_yaml_import(repository):
 def test_selected_export_preserves_order(repository):
     repository.add({"id": "a", "name": "First", "draft": True})
     repository.add({"id": "b", "name": "Second", "draft": True})
-    assert [record["id"] for record in yaml.safe_load(
-        export_destinations(repository, "yaml", ["b", "a"]))] == ["b", "a"]
+    assert [record["name"] for record in yaml.safe_load(
+        export_destinations(repository, "yaml", ["b", "a"]))] == ["Second", "First"]
     with pytest.raises(ValueError, match="Unknown destination"):
         export_destinations(repository, "yaml", ["missing"])
 
@@ -163,19 +121,25 @@ def test_draft_requires_valid_structure(repository):
                         "opening_hours": [{"days": ["Mon"], "times": ["12:00-08:00"]}]})
 
 
-def test_csv_import_is_draft_with_notes(repository):
-    candidate = review_import("Name,Notes\nMuseum,Verify hours\n", "csv", repository)[0]
-    assert candidate.record["draft"] is True
-    assert candidate.record["notes"] == "Verify hours"
-    assert commit_import([candidate], [0], repository)[0].status == "added"
-    assert "Verify hours" in export_destinations(repository, "csv")
-
-
 def test_cleared_notes_do_not_restore_imported_notes(repository):
-    candidate = review_import("Name,Notes\nMuseum,Original notes\n", "csv", repository)[0]
+    candidate = review_import("- {name: Museum, draft: true, notes: Original notes}\n", "yaml", repository)[0]
     assert commit_import([candidate], [0], repository)[0].status == "added"
     record = repository.get(candidate.record["id"])
     record["notes"] = ""
     repository.replace(record["id"], record)
     assert repository.get(record["id"])["notes"] == ""
-    assert "Original notes" not in export_destinations(repository, "csv")
+    assert "Original notes" not in export_destinations(repository, "yaml")
+
+
+def test_csv_not_supported(repository):
+    with pytest.raises(ValueError, match="Unsupported exchange format"):
+        review_import("Name\nMuseum", "csv", repository)
+    with pytest.raises(ValueError, match="Unsupported exchange format"):
+        export_destinations(repository, "csv")
+
+
+def test_provider_identity_conflict(repository):
+    repository.add({"id": "a", "name": "Museum", "draft": True, "provider_ids": {"osm": "123"}})
+    candidates = review_import("- {name: Renamed, draft: true, provider_ids: {osm: '123'}}", "yaml", repository)
+    assert candidates[0].status == "conflict"
+    assert commit_import(candidates, [0], repository)[0].status == "rejected"

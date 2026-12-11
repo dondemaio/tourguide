@@ -467,6 +467,8 @@ function initialize() {
     $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";
         const record=recordFromForm();
+        const matches = await request("/api/destinations/duplicate-check","POST",record);
+        if(matches.length && !confirm("Possible duplicate destinations:\n"+matches.map(m=>m.name+" — "+(m.location||"No location")+" ("+m.reasons.join(", ")+")").join("\n")+"\nSave anyway?")) return;
         const saved = await request(editing?"/api/destinations/"+encodeURIComponent(editing):"/api/destinations",editing?"PUT":"POST",record);
         returnRecord = record.id; showCatalog(); notice("Saved "+record.name+(saved.location && !saved.coordinates ? " — coordinates unresolved; use Resolve to retry." : "")); await refresh();
     });});
@@ -474,6 +476,7 @@ function initialize() {
     run(async()=>{await refresh();notice("Catalog loaded.");});
 }
 try {
+    initializeExchange();
     initialize();
 } catch (error) {
     console.error("Destination catalog initialization failed", error);
@@ -482,4 +485,83 @@ try {
         status.textContent = "Catalog initialization failed: " + error.message;
         status.classList.add("error");
     }
+}
+
+function initializeExchange() {
+    const copyIcon='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+    for(const button of document.querySelectorAll("[data-copy-resource]")){
+        const label=button.getAttribute("aria-label");
+        button.innerHTML=copyIcon;button.title=label;
+        let timer;
+        button.onclick=async()=>{
+            try{
+                const response=await fetch("/api/import/resources/"+button.dataset.copyResource);
+                if(!response.ok)throw Error("Could not load format resource");
+                const content=await response.text();
+                let copied=false;
+                if(navigator.clipboard && window.isSecureContext){try{await navigator.clipboard.writeText(content);copied=true;}catch(error){/* Try legacy clipboard fallback. */}}
+                if(!copied) {
+                    const input=el("textarea");input.value=content;input.style.position="fixed";input.style.opacity="0";document.body.append(input);input.select();
+                    try{if(!document.execCommand("copy"))throw Error("Clipboard unavailable");}finally{input.remove();button.focus();}
+                }
+                clearTimeout(timer);button.textContent="✓";button.title="Copied!";
+                timer=setTimeout(()=>{button.innerHTML=copyIcon;button.title=label;},2000);
+            }catch(error){$("exchange-status").textContent=error.message;}
+        };
+    }
+    let candidates=[], selected=new Set();
+    const status=message=>{$("exchange-status").textContent=message;};
+    const render=()=>{
+        $("import-results").replaceChildren();
+        for(const candidate of candidates){
+            const row=el("article");
+            const record=candidate.record;
+            const label=el("label");
+            const check=checkbox(selected.has(candidate.index),"Select row "+(candidate.index+1),checked=>{if(checked)selected.add(candidate.index);else selected.delete(candidate.index);sync();});
+            check.disabled=exchangeBusy||candidate.status!=="new";
+            label.append(check,el("strong"," "+(record?.name||"Row "+(candidate.index+1))+" — "+candidate.status));
+            row.append(label,el("p",record?.location||""),el("p",candidate.message||""));
+            if(record){const details=el("details");details.append(el("summary","Record details"),el("pre",JSON.stringify(record,null,2)));row.append(details);}
+            $("import-results").append(row);
+        }
+        sync();
+    };
+    const sync=()=>{$("import-commit").disabled=exchangeBusy||!selected.size;$("import-select").disabled=exchangeBusy||!candidates.some(c=>c.status==="new");$("import-clear").disabled=exchangeBusy||!selected.size;};
+    let exchangeBusy=false;
+    const execute=async action=>{
+        if(exchangeBusy||busy)return;
+        exchangeBusy=true;
+        const controls=[...$("exchange-view").querySelectorAll("button,input,select")];
+        const enabled=controls.filter(c=>!c.disabled);enabled.forEach(c=>c.disabled=true);
+        try{await action();}catch(error){status(error.message);}finally{enabled.forEach(c=>c.disabled=false);exchangeBusy=false;render();}
+    };
+    const reset=()=>{candidates=[];selected.clear();status("");render();};
+    $("exchange-open").onclick=()=>{if(busy)return;sync();$("catalog-view").hidden=true;$("exchange-view").hidden=false;window.scrollTo(0,0);$("exchange-close").focus();};
+    $("exchange-close").onclick=()=>{if(exchangeBusy)return;$("exchange-view").hidden=true;$("catalog-view").hidden=false;$("exchange-open").focus();};
+    $("import-file").onchange=reset;
+    $("import-review").onclick=()=>execute(async()=>{
+        reset();
+        const file=$("import-file").files[0];if(!file)throw Error("Choose a file first.");
+        if(file.size>2000000)throw Error("Import exceeds 2 MB.");
+        candidates=await request("/api/import/review","POST",{format:"yaml",content:await file.text()});
+        status(candidates.length+" candidates reviewed. Select new records to import.");
+    });
+    $("import-select").onclick=()=>{selected=new Set(candidates.filter(c=>c.status==="new").map(c=>c.index));render();};
+    $("import-clear").onclick=()=>{selected.clear();render();};
+    $("import-commit").onclick=()=>execute(async()=>{
+        if(!selected.size)return;
+        const results=await request("/api/import/commit","POST",{candidates:candidates.filter(c=>selected.has(c.index)),selected_indices:[...selected]});
+        const byIndex=new Map(results.map(c=>[c.index,c]));
+        candidates=candidates.map(c=>byIndex.get(c.index)||c);selected.clear();
+        status(results.filter(c=>c.status==="added").length+" imported; "+results.filter(c=>c.status!=="added").length+" rejected.");
+        try { await refresh(); } catch(error) { status($("exchange-status").textContent + " Catalog refresh failed: " + error.message); }
+    });
+    $("export-download").onclick=()=>execute(async()=>{
+        const format="yaml";
+        const content=await request("/api/export","POST",{format,ids:$("export-scope").value==="filtered"?filtered().map(r=>r.id):null});
+        const url=URL.createObjectURL(new Blob([content],{type:"application/yaml"}));
+        const link=el("a");link.href=url;link.download="tourguide-destinations."+format;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        status("Export downloaded.");
+    });
+    render();
 }

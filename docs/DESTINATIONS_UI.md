@@ -2,7 +2,7 @@
 
 Open /destinations from the navigation bar. The full-width catalog loads existing records immediately and supports search by name, address, ID and tags. Refresh retries loading. New destination and pencil icons open the same dedicated editor view; trash icons delete after confirmation. Search remains intact when returning to the catalog. Escape, Back to catalog and Cancel confirm discarding unsaved edits. Opening hours support weekdays, week of month and specific dates. Advanced metadata uses JSON objects. IDs are immutable after creation.
 
-Import/export UI is postponed; existing REST endpoints remain available. No new dependencies. The app remains local and single-user. Deletion can invalidate plans and warns accordingly.
+The app remains local and single-user. Destinations referenced by saved plans cannot be deleted.
 
 QA: verify initial catalog loading, including HTTP access from another device; search, create/edit/delete a disposable record, verify metadata and opening hours persist, check Escape/Cancel and reload persistence. Verify error reporting and Refresh after a failed list request.
 
@@ -15,3 +15,11 @@ Date inputs display dd/mm/yyyy and support native calendar selection or manual s
 ## Coordinate verification
 
 The editor displays copyable read-only latitude and longitude, source, optional matched address and a Leaflet map. Resolve checks the current unsaved address; saving a successful preview reuses it. Changing the address clears the preview. Cancel discards it. New and changed addresses are resolved on save; failure leaves the record saved and unresolved with a catalog notice. A matched address is not proof of correctness. Existing coordinates without a matched address can be checked using Resolve. Manual marker movement is deferred. Map tiles are external; coordinate editing remains usable without Leaflet.
+
+## Import and export
+
+Open Import / export from the catalog toolbar. Choose a YAML file, review candidates, select new records and commit. Identical records, conflicts, potential duplicates and invalid records are not imported. Commit rechecks the catalog and never overwrites existing records. Export the entire catalog or the current filter. Internal IDs are excluded from YAML and generated on import. See [exchange format resources](DESTINATION_FORMAT.md).
+
+The collapsed format resources section provides a copy AI instructions icon; expand it for documentation, schema and example downloads and clipboard actions. Review tokens are process-local; restarting requires a fresh review. Selected records are committed individually. Manual duplicate confirmation is advisory and not atomic with saving.
+
+Fresh databases are empty; legacy YAML files are not automatically imported. Stop the application before deleting its database.

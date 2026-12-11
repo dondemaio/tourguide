@@ -15,7 +15,8 @@ def test_destination_management_page():
         assert 'id="catalog-view"' in page.text
         assert 'id="editor-view" class="panel" hidden' in page.text
         assert 'id="drawer"' not in page.text
-        assert "Review import" not in page.text
+        assert "Review import" in page.text
+        assert 'id="exchange-view" class="panel" hidden' in page.text
         assert 'id="record-id"' not in page.text
         assert 'id="name-matches"' in page.text
         assert 'id="name-error"' in page.text

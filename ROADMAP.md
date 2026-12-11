@@ -33,9 +33,9 @@ Reliable solver behavior, reusable destinations, structured results and callable
 | #18 | Persistent address-bound destination coordinates, on-demand resolution and synchronous maintenance API (merged) |
 | #19 (proposed) | Destination coordinate management and graphical address verification |
 | #20 (proposed) | Saved destination markers on planning map and individual selection |
-| #21 (proposed) | Freehand polygon selection and candidate management |
+| #21 (merged) | Freehand polygon selection and candidate management |
 | Deferred | Geographic buffer and nearby destination suggestions (optional future enhancement) |
-| #23 (proposed) | Destination import/export Web UI, candidate inbox and import review |
+| #23 (proposed) | Destination import/export Web UI, shared duplicate checks and import review; persistent candidate inbox deferred |
 | #24+ | Destination discovery interface and first backend, geographic discovery UI and shared import workflow |
 | Later | Website enrichment, field-level change review, advanced planning, additional providers and collaboration |
 
@@ -85,6 +85,10 @@ Initial delivery:
 Deliver in focused increments if needed: saved destination markers and individual selection; freehand selection and candidate transfer. Geographic buffer and nearby suggestions are deferred based on experience with lasso selection. No routing-provider matrix calls are needed for geographic selection itself. Keep geometry and UI logic independently testable.
 
 Later extensions: multiple areas, additive/subtractive selection, editable polygons, saved regions, open-line corridor selection, and routing-aware detour suggestions. These are not initial delivery requirements.
+
+## Discovery ingestion design
+
+Use a provider-independent normalized candidate review workflow shared with file imports. Start with Overpass viewport searches, explicit search button, configurable categories and separate discovery markers. Retain provider identity, raw hours and provenance; never silently overwrite catalog records. Extend selection to discovery results, then consider local OSM extraction and enrichment. Missing or unverified hours must not become verified planning hours.
 
 ## Future scheduling preferences
 

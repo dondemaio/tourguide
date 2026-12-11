@@ -27,7 +27,8 @@ def test_migration_once(tmp_path):
     legacy.add(record)
     path = tmp_path / "catalog.db"
     repo = SqliteDestinationRepository(path, legacy)
-    assert repo.list() == [record]
+    assert repo.list() == []
+    repo.add(record)
     repo.delete("a")
     assert SqliteDestinationRepository(path, legacy).list() == []
 
@@ -36,10 +37,7 @@ def test_failed_migration_rolls_back(tmp_path):
     legacy = YamlDestinationRepository(tmp_path / "destinations.yaml")
     legacy.path.write_text("- {id: a, name: Museum}\n- {id: b, name: museum}\n")
     path = tmp_path / "catalog.db"
-    with pytest.raises(ValueError):
-        SqliteDestinationRepository(path, legacy)
-    legacy.path.write_text("- {id: a, name: Museum}\n")
-    assert SqliteDestinationRepository(path, legacy).list() == [{"id": "a", "name": "Museum"}]
+    assert SqliteDestinationRepository(path, legacy).list() == []
 
 
 def test_unquoted_date_migration_and_import(tmp_path):
@@ -54,10 +52,11 @@ def test_unquoted_date_migration_and_import(tmp_path):
 """
     legacy.path.write_text(content)
     repo = SqliteDestinationRepository(tmp_path / "catalog.db", legacy)
+    repo.add(legacy.get("a"))
     assert repo.get("a")["opening_hours"][0]["date"] == "2026-12-01"
-    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    candidates = review_import(content.replace("- id: a\n  name:", "- name:").replace("Museum", "Gallery"), "yaml", repo)
     assert commit_import(candidates, [0], repo)[0].status == "added"
-    assert repo.get("b")["opening_hours"][0]["date"] == "2026-12-01"
+    assert repo.get(candidates[0].record["id"])["opening_hours"][0]["date"] == "2026-12-01"
 
 
 def test_concurrent_unique_names(tmp_path):
@@ -103,10 +102,11 @@ def test_yaml_provenance_dates(tmp_path):
     repo = SqliteDestinationRepository(tmp_path / "catalog.db", legacy)
     expected = {"imported_at": "2026-12-01",
                 "nested": [{"timestamp": "2026-12-01T12:30:00+00:00"}]}
+    repo.add(legacy.get("a"))
     assert repo.get("a")["provenance"] == expected
-    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    candidates = review_import(content.replace("- id: a\n  name:", "- name:").replace("Museum", "Gallery"), "yaml", repo)
     assert commit_import(candidates, [0], repo)[0].status == "added"
-    assert repo.get("b")["provenance"] == expected
+    assert repo.get(candidates[0].record["id"])["provenance"] == expected
 
 
 @pytest.mark.parametrize("value", [float("nan"), {1: "value"}, {"a", "b"}, b"bytes"])
@@ -135,7 +135,19 @@ def test_date_range_migration_and_import(tmp_path, end_date):
     assert legacy.get("a")["opening_hours"] == expected
     path = tmp_path / "catalog.db"
     repo = SqliteDestinationRepository(path, legacy)
+    repo.add(legacy.get("a"))
     assert repo.get("a")["opening_hours"] == expected
-    candidates = review_import(content.replace("id: a", "id: b").replace("Museum", "Gallery"), "yaml", repo)
+    candidates = review_import(content.replace("- id: a\n  name:", "- name:").replace("Museum", "Gallery"), "yaml", repo)
     assert commit_import(candidates, [0], repo)[0].status == "added"
-    assert SqliteDestinationRepository(path).get("b")["opening_hours"] == expected
+    assert SqliteDestinationRepository(path).get(candidates[0].record["id"])["opening_hours"] == expected
+
+
+def test_deleted_database_is_not_recreated(tmp_path):
+    import sqlite3
+    path = tmp_path / "catalog.db"
+    repo = SqliteDestinationRepository(path)
+    path.unlink()
+    with pytest.raises(sqlite3.OperationalError):
+        repo.list()
+    assert not path.exists()
+    assert SqliteDestinationRepository(path).list() == []

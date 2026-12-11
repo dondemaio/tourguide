@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tourguide destinations",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "location": {
+        "type": "string",
+        "minLength": 1
+      },
+      "website": {
+        "type": "string",
+        "minLength": 1
+      },
+      "draft": {
+        "type": "boolean"
+      },
+      "notes": {
+        "type": "string"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "default_service_minutes": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1440
+      },
+      "provider_ids": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "provenance": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "coordinates": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "matched_address": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "location",
+          "source"
+        ]
+      },
+      "opening_hours": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\s*(?:[Mm][Oo][Nn](?:[Dd][Aa][Yy])?|[Tt][Uu][Ee](?:[Ss](?:[Dd][Aa][Yy])?)?|[Ww][Ee][Dd](?:[Nn][Ee][Ss][Dd][Aa][Yy])?|[Tt][Hh][Uu](?:[Rr](?:[Ss](?:[Dd][Aa][Yy])?)?)?|[Ff][Rr][Ii](?:[Dd][Aa][Yy])?|[Ss][Aa][Tt](?:[Uu][Rr][Dd][Aa][Yy])?|[Ss][Uu][Nn](?:[Dd][Aa][Yy])?)\\s*$"
+                  }
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\s*(?:[01][0-9]|2[0-3]):[0-5][0-9]\\s*-\\s*(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00)\\s*$"
+                  }
+                },
+                "week_of_month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "days",
+                "times"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "end_date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\s*(?:[01][0-9]|2[0-3]):[0-5][0-9]\\s*-\\s*(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00)\\s*$"
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "times"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "draft": {
+              "const": true
+            }
+          },
+          "required": [
+            "draft"
+          ]
+        },
+        "else": {
+          "required": [
+            "location",
+            "opening_hours"
+          ],
+          "properties": {
+            "opening_hours": {
+              "contains": {
+                "properties": {
+                  "times": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "times"
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -44,14 +44,14 @@ def test_invalid_destination(client):
 
 def test_import_and_export(client):
     response = client.post("/api/import/review", json={
-        "format": "csv", "content": "Name,Address\nMuseum,Example\n"})
+        "format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"})
     assert response.status_code == 200
     candidates = response.json()
     assert candidates[0]["status"] == "new"
     response = client.post("/api/import/commit", json={
         "candidates": candidates, "selected_indices": [0]})
     assert response.json()[0]["status"] == "added"
-    assert "Museum" in client.post("/api/export", json={"format": "csv"}).text
+    assert "Museum" in client.post("/api/export", json={"format": "yaml"}).text
 
 
 def test_route_contract(client, monkeypatch):
@@ -84,3 +84,92 @@ def test_url_safe_destination_id(client):
     assert client.get("/api/destinations/museum-123_a.v2").json() == record
     assert client.put("/api/destinations/museum-123_a.v2", json=record).status_code == 200
     assert client.delete("/api/destinations/museum-123_a.v2").status_code == 204
+
+
+def test_import_review_tampering_rejected(client):
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"}).json()
+    candidates[0]["record"]["name"] = "Changed"
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 422
+    assert client.get("/api/destinations").json() == []
+
+
+@pytest.mark.parametrize("change", ["status", "index", "signature", "duplicate", "unknown", "duplicate_selection"])
+def test_invalid_import_commit_contract(client, change):
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": "- name: Museum\n  location: Example\n  draft: true\n"}).json()
+    selected = [0]
+    if change == "status":
+        candidates[0]["status"] = "identical"
+    elif change == "index":
+        candidates[0]["index"] = 1
+    elif change == "signature":
+        candidates[0].pop("review_signature")
+    elif change == "duplicate":
+        candidates.append(candidates[0].copy())
+    elif change == "unknown":
+        selected = [1]
+    else:
+        selected = [0, 0]
+    assert client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": selected}).status_code == 422
+    assert client.get("/api/destinations").json() == []
+
+
+def test_blocked_candidate_does_not_block_unrelated_candidate(client):
+    assert client.post("/api/destinations", json={"id": "existing", "name": "Museum", "location": "A", "draft": True}).status_code == 201
+    response = client.post("/api/import/review", json={"format": "yaml", "content": "- {name: Museum, location: B, draft: true}\n- {name: Gallery, location: B, draft: true}\n"})
+    assert [row["status"] for row in response.json()] == ["potential_duplicate", "new"]
+
+
+def test_duplicate_check_accepts_coordinate_removal(client):
+    record = {"id": "a", "name": "Museum", "location": "A", "draft": True, "coordinates": {"latitude": 1, "longitude": 2, "location": "A", "source": "manual"}}
+    assert client.post("/api/destinations", json=record).status_code == 201
+    record["coordinates"] = None
+    assert client.post("/api/destinations/duplicate-check", json=record).json() == []
+    assert client.put("/api/destinations/a", json=record).status_code == 200
+
+
+def test_import_numeric_roundtrip(client):
+    content = "- {name: Museum, location: A, draft: true, coordinates: {latitude: 1.0, longitude: 2.0, location: A, source: manual}}"
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": content}).json()
+    candidates[0]["record"]["coordinates"]["latitude"] = 1
+    candidates[0]["record"]["coordinates"]["longitude"] = 2
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 200
+    assert response.json()[0]["status"] == "added"
+
+
+def test_exchange_resources(client):
+    import yaml
+    for resource in ("format", "schema", "example", "instructions"):
+        response = client.get("/api/import/resources/" + resource)
+        assert response.status_code == 200
+        assert response.text.strip()
+    example = client.get("/api/import/resources/example").text
+    assert all("id" not in row for row in yaml.safe_load(example))
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": example}).json()
+    assert all(row["status"] == "new" for row in candidates)
+    assert client.get("/api/import/resources/unknown").status_code == 404
+
+
+def test_import_large_integer_roundtrip(client):
+    content = "- {name: Museum, draft: true, provenance: {number: 9007199254740993}}"
+    candidates = client.post("/api/import/review", json={"format": "yaml", "content": content}).json()
+    candidates[0]["record"]["provenance"]["number"] = 9007199254740992
+    response = client.post("/api/import/commit", json={"candidates": candidates, "selected_indices": [0]})
+    assert response.status_code == 200
+    assert response.json()[0]["status"] == "added"
+    assert client.get("/api/destinations").json()[0]["provenance"]["number"] == 9007199254740993
+
+
+def test_exchange_schema(client):
+    import yaml
+    from jsonschema import Draft202012Validator, FormatChecker
+    schema = client.get("/api/import/resources/schema").json()
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    example = yaml.safe_load(client.get("/api/import/resources/example").text)
+    validator.validate(example)
+    assert not validator.is_valid([{"id": "a", "name": "Museum", "draft": True}])
+    assert not validator.is_valid([{"name": "Museum"}])
+    assert not validator.is_valid([{"name": "Museum", "draft": True, "provenance": {"candidate": {"notes": 1}}}])
+    assert validator.is_valid([{"name": "Museum", "location": "A", "opening_hours": [{"days": ["Mon", "Tuesday"], "times": ["09:00-18:00"]}]}])

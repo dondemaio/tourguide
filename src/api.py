@@ -1,7 +1,14 @@
 import logging
+import sqlite3
+import base64
+import hashlib
+import hmac
+import json
+import secrets
 import os
 from zoneinfo import available_timezones
 from pathlib import Path
+from dataclasses import asdict
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -21,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 from saved_plans import StrictModel, Plan, validate_plan
 from planning import PlanValidationError, prepare_plan
-from destinations import resolve_plan
+from destinations import resolve_plan, duplicate_matches, validate_destination, validate_completeness, replacement_record
 
 
 class SavedPlanRequest(StrictModel):
@@ -39,7 +46,7 @@ class CoordinateMaintenanceRequest(StrictModel):
 
 class ImportRequest(StrictModel):
     content: str = Field(max_length=2_000_000)
-    format: Literal["yaml", "csv"]
+    format: Literal["yaml"]
 
 
 class Candidate(StrictModel):
@@ -47,6 +54,7 @@ class Candidate(StrictModel):
     status: str
     record: dict | None
     message: str = ""
+    review_signature: str = ""
 
 
 class CommitRequest(StrictModel):
@@ -55,7 +63,7 @@ class CommitRequest(StrictModel):
 
 
 class ExportRequest(StrictModel):
-    format: Literal["yaml", "csv"]
+    format: Literal["yaml"]
     ids: list[str] | None = None
 
 
@@ -70,6 +78,36 @@ def create_app(application=None):
         yield
 
     app = FastAPI(title="Tourguide", lifespan=lifespan)
+    review_secret = secrets.token_bytes(32)
+
+    def sign_candidate(candidate):
+        payload = json.dumps(candidate, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
+        signature = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+        return encoded + "." + signature
+
+    def browser_value(value):
+        # JavaScript represents JSON numbers as IEEE-754 doubles.
+        if type(value) is int and abs(value) > 2**53:
+            try:
+                return int(float(value))
+            except OverflowError:
+                return None
+        if isinstance(value, dict):
+            return {key: browser_value(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [browser_value(item) for item in value]
+        return value
+
+    def verified_candidate(token):
+        try:
+            encoded, signature = token.split(".", 1)
+            expected = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(signature, expected):
+                raise ValueError("Invalid signature")
+            return json.loads(base64.urlsafe_b64decode(encoded))
+        except (ValueError, UnicodeError, TypeError) as exc:
+            raise ValueError("Invalid or expired import review; review the file again") from exc
     web = Path(__file__).parent / "web"
     app.mount("/static", StaticFiles(directory=web), name="static")
 
@@ -83,6 +121,11 @@ def create_app(application=None):
 
     def service(request: Request):
         return request.app.state.application
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_error(request, exc):
+        logger.error("Catalog database operation failed: %s", exc)
+        return JSONResponse(status_code=503, content={"detail": "Catalog database unavailable; check the database and restart Tourguide"})
 
     @app.exception_handler(PlanValidationError)
     async def invalid_plan(request, exc):
@@ -155,6 +198,14 @@ def create_app(application=None):
         except ValueError as exc:
             raise HTTPException(404, "Destination not found") from exc
 
+    @app.post("/api/destinations/duplicate-check")
+    def check_duplicates(record: dict, request: Request):
+        records = service(request).list_destinations()
+        previous = next((item for item in records if item["id"] == record.get("id")), None)
+        normalized = replacement_record(previous, record) if previous is not None else validate_destination(record)
+        validate_completeness(normalized)
+        return duplicate_matches(normalized, records)
+
     @app.post("/api/destinations/preview-coordinates")
     def preview_coordinates(body: CoordinatePreviewRequest, request: Request):
         return service(request).preview_coordinates(body.location)
@@ -183,19 +234,45 @@ def create_app(application=None):
         service(request).delete_destination(key)
         return Response(status_code=204)
 
+    @app.get("/api/import/resources/{resource}")
+    def import_resource(resource: str):
+        resources = Path(__file__).resolve().parent / "resources" / "exchange" / "destinations"
+        files = {"format": "format.md", "schema": "schema.json", "example": "example.yaml"}
+        if resource == "instructions":
+            content = (resources / "ai_instructions.md").read_text(encoding="utf-8") + "\n\n"
+            content += "\n\n".join((resources / path).read_text(encoding="utf-8") for path in files.values())
+            return PlainTextResponse(content)
+        if resource not in files:
+            raise HTTPException(404, "Unknown format resource")
+        return PlainTextResponse((resources / files[resource]).read_text(encoding="utf-8"))
+
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
-        return service(request).review(body.content, body.format)
+        results = service(request).review(body.content, body.format)
+        payloads = [asdict(candidate) for candidate in results]
+        return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
 
     @app.post("/api/import/commit")
     def commit(body: CommitRequest, request: Request):
-        candidates = [ImportCandidate(**candidate.model_dump()) for candidate in body.candidates]
+        candidates = []
+        seen = set()
+        for candidate in body.candidates:
+            payload = candidate.model_dump(exclude={"review_signature"})
+            original = verified_candidate(candidate.review_signature)
+            if candidate.index in seen or (payload != original and payload != browser_value(original)):
+                raise ValueError("Invalid or expired import review; review the file again")
+            seen.add(candidate.index)
+            candidates.append(ImportCandidate(**original))
+        if len(set(body.selected_indices)) != len(body.selected_indices):
+            raise ValueError("Duplicate selected import index")
+        if not set(body.selected_indices) <= seen:
+            raise ValueError("Unknown import candidate index")
         return service(request).commit(candidates, body.selected_indices)
 
     @app.post("/api/export")
     def export(body: ExportRequest, request: Request):
         content = service(request).export(body.format, body.ids)
-        return PlainTextResponse(content, media_type="text/csv" if body.format == "csv" else "application/yaml")
+        return PlainTextResponse(content, media_type="application/yaml")
 
     return app
 
