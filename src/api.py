@@ -19,7 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from requests.exceptions import RequestException
 
 from application import Application
-from destination_exchange import ImportCandidate
+from destination_exchange import ImportCandidate, review_records
+from discovery import discover
 from solver import NoRouteFoundError
 
 
@@ -60,6 +61,12 @@ class Candidate(StrictModel):
 class CommitRequest(StrictModel):
     candidates: list[Candidate]
     selected_indices: list[int]
+
+
+class DiscoveryRequest(StrictModel):
+    query: str = Field(min_length=1, max_length=120)
+    bounds: list[float] = Field(min_length=4, max_length=4)
+    polygon: list[list[float]] | None = Field(default=None, min_length=3, max_length=1000)
 
 
 class ExportRequest(StrictModel):
@@ -245,6 +252,23 @@ def create_app(application=None):
         if resource not in files:
             raise HTTPException(404, "Unknown format resource")
         return PlainTextResponse((resources / files[resource]).read_text(encoding="utf-8"))
+
+    @app.post("/api/discovery/search")
+    def discovery_search(body: DiscoveryRequest, request: Request):
+        try:
+            records = discover(body.query, body.bounds, body.polygon)
+        except RequestException as exc:
+            response = exc.response
+            code = response.status_code if response is not None else None
+            logger.warning("Discovery provider request failed: %s", exc)
+            detail = f"Overpass returned HTTP {code}" if code is not None else f"Overpass request failed ({type(exc).__name__})"
+            raise HTTPException(status_code=502, detail=detail + "; try again later") from exc
+        except RuntimeError as exc:
+            logger.warning("Discovery provider response failed: %s", exc)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        results = review_records(records, service(request).repository)
+        payloads = [asdict(candidate) for candidate in results]
+        return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
 
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
