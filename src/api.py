@@ -65,7 +65,7 @@ class CommitRequest(StrictModel):
 
 class DiscoveryRequest(StrictModel):
     query: str = Field(min_length=1, max_length=120)
-    bounds: tuple[float, float, float, float]
+    bounds: list[float] = Field(min_length=4, max_length=4)
 
 
 class ExportRequest(StrictModel):
