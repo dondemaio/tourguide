@@ -5,6 +5,8 @@ let catalogLayer, unresolvedCatalogCount=0;
 const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
 let lassoMode=false, lassoStroke=null, lassoOutline=null, lassoNavigation=[];
+let discoveryLayer, discoveryAreaLayer, discoveryArea=null, discoveryQuery="", discoveryBusy=false, searchDrawing=false;
+const discoveries=new Map(), discoverySelected=new Set();
 let suppressedPointer=null, suppressClickUntil=0;
 
 function scheduleLabels() {
@@ -80,18 +82,19 @@ function initializeMap() {
     map.on("moveend zoomend resize tooltipopen", scheduleLabels);
     markers.on("animationend spiderfied unspiderfied", scheduleLabels);
     initializeLasso();
+    initializeDiscovery();
 }
 function setLassoMode(enabled) {
     if (!map) return;
     if (enabled===lassoMode) return;
-    if (enabled && (busy || !working)) return;
+    if (enabled && (busy || (!working && !searchDrawing))) return;
     lassoMode=enabled;
     const container=map.getContainer();
     container.classList.toggle("lasso-active",enabled);
     $("lasso-toggle").setAttribute("aria-pressed",String(enabled));
     $("lasso-toggle").textContent=enabled?"Cancel drawing":"Draw selection";
     if(enabled) {
-        if(!map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
+        if(!searchDrawing && !map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
         map.stop();
         map.closePopup();
         lassoNavigation=[map.dragging,map.touchZoom,map.doubleClickZoom,map.scrollWheelZoom,map.boxZoom,map.keyboard].filter(h=>h?.enabled());
@@ -106,6 +109,7 @@ function setLassoMode(enabled) {
         if(lassoOutline) {lassoOutline.remove();lassoOutline=null;}
         $("lasso-status").textContent="Drawing cancelled.";
         lassoNavigation.forEach(h=>h.enable());lassoNavigation=[];
+        searchDrawing=false;
     }
 }
 function initializeLasso() {
@@ -142,7 +146,13 @@ function initializeLasso() {
         points.push(point(e));
         const polygon=LassoGeometry.validate(points);
         let count=0;
-        if(polygon && !busy && working) {
+        const drawingSearch=searchDrawing;
+        if(polygon && drawingSearch) {
+            discoveryArea=polygon.map(p=>map.containerPointToLatLng(p));
+            if(discoveryAreaLayer) discoveryAreaLayer.remove();
+            discoveryAreaLayer=L.polygon(discoveryArea,{color:"#7040a0",interactive:false}).addTo(map);
+            $("discovery-status").textContent="Custom search area set.";
+        } else if(polygon && !busy && working) {
             const planned=plannedDestinationIds();
             const filters=mapFilterState();
             const bounds={minX:Math.min(...polygon.map(p=>p.x)),maxX:Math.max(...polygon.map(p=>p.x)),minY:Math.min(...polygon.map(p=>p.y)),maxY:Math.max(...polygon.map(p=>p.y))};
@@ -155,7 +165,8 @@ function initializeLasso() {
             updateCandidates();
         }
         setLassoMode(false);
-        $("lasso-status").textContent=polygon?count+" eligible destinations inside outline. Selection updated.":"Invalid outline: draw a larger, non-crossing polygon.";
+        searchDrawing=false;
+        $("lasso-status").textContent=drawingSearch?(polygon?"Search area set.":"Invalid search outline."):polygon?count+" eligible destinations inside outline. Selection updated.":"Invalid outline: draw a larger, non-crossing polygon.";
         suppressedPointer=null;suppressClickUntil=Date.now()+1000;
     },true);
     const cancel=e=>{if(lassoStroke && e.pointerId===lassoStroke.id){setLassoMode(false);$("lasso-status").textContent="Drawing cancelled.";}};
@@ -873,3 +884,79 @@ $("calculate").addEventListener("click", calculate);
     $("calculate").disabled = false;
     $("save-plan").disabled = false;
 })().catch(error => status("Could not load plans: "+error.message, true));
+
+function initializeDiscovery() {
+    discoveryLayer=L.featureGroup().addTo(map);
+    const status=message=>{$("discovery-status").textContent=message;};
+    const post=(url,body)=>request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    function render() {
+        discoveryLayer.clearLayers();
+        $("discovery-results").replaceChildren();
+        for(const [key,candidate] of discoveries) {
+            const record=candidate.record, point=destinationPoint(record);
+            if(!point) continue;
+            const row=element("div","");
+            const label=element("label","");
+            const check=document.createElement("input");
+            check.type="checkbox";check.checked=discoverySelected.has(key);check.disabled=discoveryBusy||candidate.status!=="new";
+            check.onchange=()=>{if(check.checked)discoverySelected.add(key);else discoverySelected.delete(key);sync();};
+            label.append(check,document.createTextNode(record.name+" — "+candidate.status));
+            row.append(label);
+            const details=element("details","");
+            details.append(element("summary","Details"),element("p",record.location||""),element("p",record.notes||""),element("p",record.website||""),element("p",candidate.message||""));
+            row.append(details);$("discovery-results").append(row);
+            const popup=element("div","");
+            popup.append(element("strong",record.name),element("p",record.location||""),element("p",record.notes||""),element("p",candidate.status));
+            const select=element("button","Select for import");select.type="button";select.disabled=discoveryBusy||candidate.status!=="new";
+            select.onclick=()=>{discoverySelected.add(key);check.checked=true;sync();};
+            popup.append(select);
+            L.circleMarker(point,{radius:8,color:candidate.status==="new"?"#7040a0":"#777",fillOpacity:.75}).bindPopup(popup).addTo(discoveryLayer);
+        }
+        sync();
+    }
+    function sync(){
+        for(const id of ["discovery-search","discovery-draw","discovery-area-clear","discovery-clear","discovery-query"]) $(""+id).disabled=discoveryBusy;
+        $("discovery-import").disabled=discoveryBusy||!discoverySelected.size;
+    }
+    async function execute(action){
+        if(discoveryBusy||busy)return;
+        discoveryBusy=true;render();
+        try{await action();}catch(error){status(error.message);}
+        finally{discoveryBusy=false;render();}
+    }
+    $("discovery-search").onclick=()=>execute(async()=>{
+        const query=$("discovery-query").value.trim().replace(/\s+/g," ").toLowerCase();
+        if(!query)throw Error("Enter a search term.");
+        const bounds=discoveryArea?L.latLngBounds(discoveryArea):map.getBounds();
+        const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()]});
+        if(query!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
+        discoveryQuery=query;
+        for(const candidate of results){
+            const record=candidate.record,key=record?.provider_ids?.osm;
+            if(!key)continue;
+            if(discoveryArea && !LassoGeometry.contains(discoveryArea.map(p=>({x:p.lng,y:p.lat})),{x:record.coordinates.longitude,y:record.coordinates.latitude}))continue;
+            discoveries.set(key,candidate);
+            if(candidate.status!=="new")discoverySelected.delete(key);
+        }
+        status(discoveries.size+" discoveries. Select new destinations to import.");
+    });
+    $("discovery-query").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("discovery-search").click();}};
+    $("discovery-draw").onclick=()=>{if(lassoMode){setLassoMode(false);return;}searchDrawing=true;setLassoMode(true);};
+    $("discovery-area-clear").onclick=()=>{discoveryArea=null;if(discoveryAreaLayer)discoveryAreaLayer.remove();discoveryAreaLayer=null;status("Using visible map area.");};
+    $("discovery-clear").onclick=()=>{discoveries.clear();discoverySelected.clear();discoveryQuery="";render();status("Discovery results cleared.");};
+    $("discovery-import").onclick=()=>execute(async()=>{
+        // Candidate indices are local to each search response. Commit individually
+        // to retain the original signed index across accumulated searches.
+        let added=0,rejected=0;
+        for(const key of [...discoverySelected]){
+            const candidate=discoveries.get(key);
+            const [result]=await post("/api/import/commit",{candidates:[candidate],selected_indices:[candidate.index]});
+            discoveries.set(key,result);discoverySelected.delete(key);
+            if(result.status==="added")added++;else rejected++;
+        }
+        status(added+" imported; "+rejected+" rejected.");
+        try{catalog=await request("/api/destinations");filterCatalog();drawCatalogMarkers();}
+        catch(error){status(added+" imported; "+rejected+" rejected. Catalog refresh failed: "+error.message);}
+    });
+    sync();
+}
