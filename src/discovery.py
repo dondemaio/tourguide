@@ -21,7 +21,7 @@ def normalize_query(query):
     return " ".join(query.casefold().split())
 
 
-def build_query(query, bounds):
+def build_query(query, bounds, polygon=None):
     query = normalize_query(query)
     if not query or len(query) > 120:
         raise ValueError("Enter a search term of at most 120 characters")
@@ -33,6 +33,10 @@ def build_query(query, bounds):
     if north - south > 1 or east - west > 1:
         raise ValueError("Search area too large; zoom in or draw a smaller area")
     area = ",".join(f"{v:.7f}" for v in bounds)
+    if polygon is not None:
+        if not 3 <= len(polygon) <= 1000 or any(len(p) != 2 or not all(math.isfinite(v) for v in p) or not (south <= p[0] <= north and west <= p[1] <= east) for p in polygon):
+            raise ValueError("Invalid search polygon")
+        area = 'poly:"' + " ".join(f"{lat:.7f} {lon:.7f}" for lat, lon in polygon) + '"'
     # Escape both the regex and the Overpass quoted string.
     pattern = re.escape(query).replace("\\", "\\\\").replace('"', '\\"')
     clauses = [f'nwr["{key}"~"{pattern}",i]({area});' for key in ("name", "brand", "operator")]
@@ -85,7 +89,11 @@ def parse_hours(value):
 
 
 def normalize_element(element):
+    if not isinstance(element, dict):
+        return None
     tags = element.get("tags", {})
+    if not isinstance(tags, dict) or any(not isinstance(v, str) for v in tags.values()):
+        return None
     name = tags.get("name") or tags.get("brand") or tags.get("operator")
     if not name or not name.strip():
         return None
@@ -93,6 +101,8 @@ def normalize_element(element):
     if kind not in ("node", "way", "relation") or not isinstance(key, int):
         return None
     point = element if kind == "node" else element.get("center", {})
+    if not isinstance(point, dict):
+        return None
     lat, lon = point.get("lat"), point.get("lon")
     if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
         return None
@@ -121,8 +131,8 @@ def normalize_element(element):
     return record
 
 
-def discover(query, bounds):
-    response = requests.post(ENDPOINT, data={"data": build_query(query, bounds)}, timeout=(5, 30))
+def discover(query, bounds, polygon=None):
+    response = requests.post(ENDPOINT, data={"data": build_query(query, bounds, polygon)}, timeout=(5, 30))
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
@@ -136,5 +146,19 @@ def discover(query, bounds):
     for element in elements:
         record = normalize_element(element)
         if record is not None:
-            records.append(record)
+            point = record["coordinates"]
+            if polygon is None or contains(polygon, point["latitude"], point["longitude"]):
+                records.append(record)
     return records
+
+
+def contains(polygon, lat, lon):
+    inside = False
+    for i, (a, b) in enumerate(polygon):
+        c, d = polygon[i-1]
+        cross = (lat-a)*(d-b)-(lon-b)*(c-a)
+        if abs(cross) < 1e-12 and min(a,c) <= lat <= max(a,c) and min(b,d) <= lon <= max(b,d):
+            return True
+        if (a > lat) != (c > lat) and lon < (d-b)*(lat-a)/(c-a)+b:
+            inside = not inside
+    return inside
