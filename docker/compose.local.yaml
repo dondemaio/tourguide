@@ -1,0 +1,81 @@
+# Run from repository root with docker compose -f docker/compose.local.yaml.
+services:
+  tourguide:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.tourguide
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./config.local.yaml:/app/config.yaml:ro
+      - ../data:/app/data
+    networks: [local]
+  osrm:
+    image: osrm/osrm-backend:v5.27.1
+    command: ["osrm-routed", "--algorithm", "mld", "/routing/region.osrm"]
+    volumes:
+      - routing:/routing:ro
+    networks: [local]
+  osrm-init:
+    image: osrm/osrm-backend:v5.27.1
+    profiles: [init]
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["cp /source/region.osm.pbf /routing/region.osm.pbf; osrm-extract -p /opt/car.lua /routing/region.osm.pbf; osrm-partition /routing/region.osrm; osrm-customize /routing/region.osrm"]
+    volumes:
+      - ../data/osm:/source:ro
+      - routing:/routing
+    networks: [local]
+  tiles:
+    image: overv/openstreetmap-tile-server:2.3.0
+    command: run
+    environment:
+      UPDATES: disabled
+    volumes:
+      - tiles-db:/data/database
+      - tiles-cache:/data/tiles
+    networks: [local]
+  tiles-init:
+    image: overv/openstreetmap-tile-server:2.3.0
+    profiles: [init]
+    command: import
+    environment:
+      UPDATES: disabled
+    volumes:
+      - ../data/osm/region.osm.pbf:/data/region.osm.pbf:ro
+      - tiles-db:/data/database
+    networks: [local]
+  nominatim:
+    image: mediagis/nominatim:4.4
+    environment:
+      PBF_PATH: /source/region.osm.pbf
+      REPLICATION_URL: ""
+      IMPORT_WIKIPEDIA: "false"
+      IMPORT_US_POSTCODES: "false"
+      IMPORT_GB_POSTCODES: "false"
+      IMPORT_TIGER_ADDRESSES: "false"
+      NOMINATIM_PASSWORD: local-nominatim
+    volumes:
+      - ../data/osm:/source:ro
+      - nominatim-db:/var/lib/postgresql/14/main
+    networks: [local]
+  overpass:
+    image: wiktorn/overpass-api:0.7.62.4
+    environment:
+      OVERPASS_MODE: init
+      OVERPASS_PLANET_URL: file:///source/region.osm.pbf
+      OVERPASS_DIFF_URL: ""
+      OVERPASS_USE_AREAS: "false"
+      OVERPASS_STOP_AFTER_INIT: "false"
+    volumes:
+      - ../data/osm:/source:ro
+      - overpass-db:/db
+    networks: [local]
+networks:
+  local:
+    internal: true
+volumes:
+  routing:
+  tiles-db:
+  tiles-cache:
+  nominatim-db:
+  overpass-db:
