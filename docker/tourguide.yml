@@ -128,6 +128,7 @@ services:
     nominatim-source:
         image: python:3.11-slim
         entrypoint: ["/bin/sh", "/check-source.sh"]
+        command: []
         volumes:
             - ./check-source.sh:/check-source.sh:ro
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
@@ -139,6 +140,7 @@ services:
     overpass-source:
         image: python:3.11-slim
         entrypoint: ["/bin/sh", "/check-source.sh"]
+        command: []
         volumes:
             - ./check-source.sh:/check-source.sh:ro
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
