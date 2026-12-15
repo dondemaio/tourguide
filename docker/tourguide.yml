@@ -10,6 +10,9 @@ services:
             - ./git-ignored/cache:/app/cache
         depends_on:
             - osrm
+            - tiles
+            - nominatim
+            - overpass
         ports:
             - "127.0.0.1:8000:8000"
     osrm:
@@ -21,3 +24,44 @@ services:
         volumes:
             - ./git-ignored/osrm:/data
         restart: unless-stopped
+    tiles:
+        image: overv/openstreetmap-tile-server:2.3.0
+        command: run
+        environment:
+            UPDATES: disabled
+        volumes:
+            - ./git-ignored/tiles/database:/data/database
+            - ./git-ignored/tiles/cache:/data/tiles
+    tiles-init:
+        image: overv/openstreetmap-tile-server:2.3.0
+        profiles: [init]
+        command: import
+        environment:
+            UPDATES: disabled
+        volumes:
+            - ./git-ignored/osm-source/region.osm.pbf:/data/region.osm.pbf:ro
+            - ./git-ignored/tiles/database:/data/database
+    nominatim:
+        image: mediagis/nominatim:4.4
+        environment:
+            PBF_PATH: /source/region.osm.pbf
+            REPLICATION_URL: ""
+            IMPORT_WIKIPEDIA: "false"
+            IMPORT_US_POSTCODES: "false"
+            IMPORT_GB_POSTCODES: "false"
+            IMPORT_TIGER_ADDRESSES: "false"
+            NOMINATIM_PASSWORD: local-nominatim
+        volumes:
+            - ./git-ignored/osm-source:/source:ro
+            - ./git-ignored/nominatim:/var/lib/postgresql/14/main
+    overpass:
+        image: wiktorn/overpass-api:0.7.62.4
+        environment:
+            OVERPASS_MODE: init
+            OVERPASS_PLANET_URL: file:///source/region.osm.pbf
+            OVERPASS_DIFF_URL: ""
+            OVERPASS_USE_AREAS: "false"
+            OVERPASS_STOP_AFTER_INIT: "false"
+        volumes:
+            - ./git-ignored/osm-source:/source:ro
+            - ./git-ignored/overpass:/db
