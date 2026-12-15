@@ -2,7 +2,8 @@
 geocoder:
     backend: nominatim
     nominatim:
-        delay: 1.0
+        base_url: http://nominatim:8080
+        delay: 0
 
 cost_provider:
     backend: osrm           # "osrm" or "google"
@@ -13,7 +14,7 @@ cost_provider:
         api_key: "YOUR_GOOGLE_API_KEY_HERE"  # optional if you switch backend
 
 route_renderer:
-    backend: "google-web"   # "osrm" or "geojson" or "google" or "google-web"
+    backend: "geojson"      # "osrm" or "geojson" or "google" or "google-web"
 
 solver:
     time_limit_seconds: 30  # VRPTW solver time limit

@@ -24,7 +24,9 @@ assert get(app + "/api/map-config").json()["tile_url"] == "/tiles/{z}/{x}/{y}.pn
 for path in ("/", "/destinations", "/static/vendor/leaflet/leaflet.js",
              "/static/vendor/leaflet/leaflet.css",
              "/static/vendor/markercluster/leaflet.markercluster.js",
-             "/static/vendor/leaflet/images/marker-icon.png"):
+             "/static/vendor/leaflet/images/marker-icon.png", "/docs", "/redoc", "/openapi.json",
+             "/static/vendor/swagger/swagger-ui-bundle.js", "/static/vendor/swagger/swagger-ui.css",
+             "/static/vendor/redoc/redoc.standalone.js"):
     assert get(app + path).content, path
 z = 15
 lon, lat = 7.425, 43.738

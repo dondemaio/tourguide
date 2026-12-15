@@ -16,6 +16,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html, get_redoc_html
 from pydantic import BaseModel, ConfigDict, Field
 from requests.exceptions import RequestException
 
@@ -78,7 +79,7 @@ def create_app(application=None):
             os.getenv("TOURGUIDE_DATABASE"))
         yield
 
-    app = FastAPI(title="Tourguide", lifespan=lifespan)
+    app = FastAPI(title="Tourguide", lifespan=lifespan, docs_url=None, redoc_url=None)
     review_secret = secrets.token_bytes(32)
 
     def sign_candidate(candidate):
@@ -113,6 +114,29 @@ def create_app(application=None):
     vendor = Path(os.getenv("TOURGUIDE_VENDOR_DIR", str(web / "vendor")))
     app.mount("/static/vendor", StaticFiles(directory=vendor, check_dir=False), name="vendor")
     app.mount("/static", StaticFiles(directory=web), name="static")
+
+    @app.get("/docs", include_in_schema=False)
+    def swagger_docs(request: Request):
+        root = request.scope.get("root_path", "").rstrip("/")
+        return get_swagger_ui_html(
+            openapi_url=root + app.openapi_url, title="Tourguide - Swagger UI",
+            swagger_js_url=root + "/static/vendor/swagger/swagger-ui-bundle.js",
+            swagger_css_url=root + "/static/vendor/swagger/swagger-ui.css",
+            swagger_favicon_url=root + "/static/favicon.svg",
+            oauth2_redirect_url=root + "/docs/oauth2-redirect",
+            swagger_ui_parameters={"validatorUrl": None})
+
+    @app.get("/docs/oauth2-redirect", include_in_schema=False)
+    def swagger_redirect():
+        return get_swagger_ui_oauth2_redirect_html()
+
+    @app.get("/redoc", include_in_schema=False)
+    def redoc_docs(request: Request):
+        root = request.scope.get("root_path", "").rstrip("/")
+        return get_redoc_html(
+            openapi_url=root + app.openapi_url, title="Tourguide - ReDoc",
+            redoc_js_url=root + "/static/vendor/redoc/redoc.standalone.js",
+            redoc_favicon_url=root + "/static/favicon.svg", with_google_fonts=False)
 
     @app.get("/", include_in_schema=False)
     def index():

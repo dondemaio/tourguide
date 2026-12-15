@@ -7,6 +7,7 @@ Normal operation is designed to work without internet access. External providers
 | Capability | Local implementation |
 |---|---|
 | Browser map and clustering | Leaflet 1.9.4 and MarkerCluster 1.5.3, packaged in the application image |
+| API documentation | Local Swagger UI and ReDoc assets |
 | Map tiles | Application tile proxy and local OpenStreetMap tile server |
 | Geocoding | Local Nominatim |
 | Travel costs and route geometry | Local OSRM |

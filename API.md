@@ -3,15 +3,15 @@
 Run from the repository root:
 
 ```sh
-docker compose -f docker/tourguide.yml up --build -d
+docker compose -f docker/tourguide.yml up --build --wait
 ```
 
-Open http://localhost:8000/docs for interactive OpenAPI documentation.
+Open http://localhost:8000/docs for interactive OpenAPI documentation or /redoc for the alternative view. Both use locally packaged assets.
 
-For development, run docker/compose-up-build.sh or the equivalent command:
+For development, prefer docker/compose-up-build.sh, which also validates the inputs and prevents concurrent startup. Its underlying Compose command is:
 
 ```sh
-docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml up --build -d
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml up --build --wait
 ```
 
 The default image contains its source. The development override mounts src and enables reload. Data, configuration and cache remain mounted. The calculation CLI is retired.
@@ -21,6 +21,8 @@ The default image contains its source. The development override mounts src and e
 | Method | Path | Purpose |
 |---|---|---|
 | GET | /api/health | Process health |
+| GET | /api/map-config | Browser tile endpoint and maximum zoom |
+| GET | /tiles/{z}/{x}/{y}.png | Local tile proxy |
 | GET | /api/plans/default | First saved plan |
 | POST | /api/routes | Calculate and render submitted plan |
 | GET | /api/destinations | List destinations |

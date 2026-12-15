@@ -195,3 +195,19 @@ def test_local_tile_proxy(client, monkeypatch):
     assert response.content == b"png"
     assert get.call_args.args[0] == "http://tiles:80/tile/2/1/0.png"
     assert get.call_args.kwargs["allow_redirects"] is False
+
+
+def test_api_documentation_uses_local_assets(client):
+    swagger = client.get("/docs")
+    assert swagger.status_code == 200
+    assert "/static/vendor/swagger/swagger-ui-bundle.js" in swagger.text
+    assert "/static/vendor/swagger/swagger-ui.css" in swagger.text
+    assert '"validatorUrl": null' in swagger.text
+    redoc = client.get("/redoc")
+    assert redoc.status_code == 200
+    assert "/static/vendor/redoc/redoc.standalone.js" in redoc.text
+    for document in (swagger, redoc):
+        assert "https://cdn" not in document.text
+        assert "https://fonts.googleapis.com" not in document.text
+        assert "/static/favicon.svg" in document.text
+    assert client.get("/openapi.json").status_code == 200
