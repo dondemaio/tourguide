@@ -54,7 +54,7 @@ services:
         image: overv/openstreetmap-tile-server:2.3.0
         command: run
         healthcheck:
-            test: ["CMD-SHELL", "curl -fsS http://localhost/tile/${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png} >/dev/null"]
+            test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/tile/${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png}"]
             interval: 30s
             timeout: 25s
             retries: 20
