@@ -110,6 +110,8 @@ def create_app(application=None):
         except (ValueError, UnicodeError, TypeError) as exc:
             raise ValueError("Invalid or expired import review; review the file again") from exc
     web = Path(__file__).parent / "web"
+    vendor = Path(os.getenv("TOURGUIDE_VENDOR_DIR", str(web / "vendor")))
+    app.mount("/static/vendor", StaticFiles(directory=vendor, check_dir=False), name="vendor")
     app.mount("/static", StaticFiles(directory=web), name="static")
 
     @app.get("/", include_in_schema=False)
