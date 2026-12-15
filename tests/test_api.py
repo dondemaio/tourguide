@@ -173,3 +173,25 @@ def test_exchange_schema(client):
     assert not validator.is_valid([{"name": "Museum"}])
     assert not validator.is_valid([{"name": "Museum", "draft": True, "provenance": {"candidate": {"notes": 1}}}])
     assert validator.is_valid([{"name": "Museum", "location": "A", "opening_hours": [{"days": ["Mon", "Tuesday"], "times": ["09:00-18:00"]}]}])
+
+
+def test_local_map_defaults(client):
+    assert client.get("/api/map-config").json() == {
+        "tile_url": "/tiles/{z}/{x}/{y}.png", "max_zoom": 19}
+    assert client.get("/tiles/2/4/0.png").status_code == 404
+
+
+def test_local_tile_proxy(client, monkeypatch):
+    upstream = Mock()
+    upstream.__enter__ = Mock(return_value=upstream)
+    upstream.__exit__ = Mock(return_value=False)
+    upstream.status_code = 200
+    upstream.headers = {"Content-Type": "image/png"}
+    upstream.iter_content.return_value = [b"png"]
+    get = Mock(return_value=upstream)
+    monkeypatch.setattr("api.http_get", get)
+    response = client.get("/tiles/2/1/0.png")
+    assert response.status_code == 200
+    assert response.content == b"png"
+    assert get.call_args.args[0] == "http://tiles:80/tile/2/1/0.png"
+    assert get.call_args.kwargs["allow_redirects"] is False
