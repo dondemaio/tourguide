@@ -1,57 +1,102 @@
 # Local-first infrastructure
 
-Normal operation must not require internet access. External providers are explicit opt-in alternatives, never automatic fallbacks. Installation and deliberate data updates may require internet access.
+Normal operation is designed to work without internet access. External providers are explicit opt-in alternatives, never automatic fallbacks. Installation, auxiliary cartographic data provisioning and deliberate data updates may require internet access.
 
-## Initial audit
+## Runtime dependency inventory
 
-| Dependency | Observed implementation | Required action |
-|---|---|---|
-| Leaflet 1.9.4 | unpkg CDN in both HTML pages | Package assets in application image |
-| MarkerCluster 1.5.3 | unpkg CDN in planner | Package assets in application image |
-| Map tiles | Public OSM endpoint in planner | Local tile service and configurable endpoint |
-| Geocoding | Nominatim defaults to public endpoint | Local Nominatim and explicit endpoint |
-| Routing | OSRM or optional Google provider | Keep local OSRM baseline |
-| Route rendering | OSRM or optional Google renderer | Keep local renderer baseline |
-| Discovery (draft PR 23) | Public Overpass | Local Overpass before discovery merge |
-| Solver and catalog | OR-Tools and SQLite | Retain local execution |
+| Capability | Local implementation |
+|---|---|
+| Browser map and clustering | Leaflet 1.9.4 and MarkerCluster 1.5.3, packaged in the application image |
+| Map tiles | Application tile proxy and local OpenStreetMap tile server |
+| Geocoding | Local Nominatim |
+| Travel costs and route geometry | Local OSRM |
+| Discovery infrastructure | Local Overpass; UI integration remains in PR 23 |
+| Solver and catalog | OR-Tools and SQLite |
 
-This is an initial audit, not a complete repository inventory. Inspect deployment configuration, all frontend assets and provider calls before declaring offline readiness.
+Google cost/rendering, Google Maps links, public geocoding and alternative tile endpoints remain deliberate configuration choices. They are not required by the local setup. Attribution links and destination website links are not automatically fetched by the application.
 
-## Acceptance criteria
+## Clean development startup
 
-- Provision services from a shared regional OSM extract, with independent persistent processed databases.
-- Explicit initialization and update procedures; no automatic downloads at runtime.
-- No public endpoint fallback.
-- Verify planner, catalog, map, geocoding and discovery with external network access blocked.
-- Document resource requirements, service health and recovery.
-- Keep PR 23 draft until local discovery is available.
+Prerequisites: Docker Engine with Compose v2 supporting `up --wait`, Bash, flock (util-linux), a writable checkout, and sufficient disk space and RAM. First provisioning needs network access to obtain container images, build dependencies and auxiliary cartographic datasets (the tile image downloads those during import). It does not download another regional OSM extract.
 
+Retain these files:
 
-## Development deployment
+- `data/switzerland-latest.osm.pbf` (nonempty, readable regional extract)
+- `data/config.yaml` (existing application configuration)
+- `data/tourguide.db` (existing writable application database; if absent, SQLite creates one)
 
-Use the existing docker/tourguide.yml and docker/tourguide-dev.yml. Compose is development infrastructure, not a production deployment specification. Existing application data and configuration mounts remain unchanged.
+Run from the repository root:
 
-Reuse the existing data/switzerland-latest.osm.pbf extract. Tiles, Nominatim and Overpass mount this file read-only; OSRM also mounts the extract read-only in its initialization service. No second download is needed. Do not overwrite existing processed data while services are running.
+```sh
+bash docker/compose-up-build.sh
+```
 
-The existing development startup script now starts the OSRM and tile initialization services automatically. They fingerprint the shared extract and refuse to overwrite untracked or interrupted databases.
+This validates inputs and Compose configuration, builds images, starts four independent imports from the same read-only OSM extract as needed, waits for all provider health checks, then waits for application readiness. Open http://127.0.0.1:8000 only once startup succeeds. First imports are resource-intensive; do not interrupt them merely because the application port is not open yet. The helper scripts are invoked automatically via a shell and need not be run separately.
 
-For existing successfully initialized data, stop the relevant runtime service, verify the database was created from the current extract, and adopt explicitly:
+The OSRM and tile initialization containers exit successfully after importing. Nominatim and Overpass perform their own imports in their runtime containers. The source-check containers exit successfully after checking the fingerprints. These exited initialization containers are expected.
+
+## Local configuration
+
+Existing configuration is not silently rewritten. For a fully local setup, ensure these settings select the local services; merge them into the existing configuration rather than replacing unrelated settings.
+
+```yaml
+geocoder:
+  backend: nominatim
+  nominatim:
+    base_url: http://nominatim:8080
+    delay: 0
+cost_provider:
+  backend: osrm
+  osrm:
+    base_url: http://osrm:5000
+route_renderer:
+  backend: geojson
+map:
+  tile_url: /tiles/{z}/{x}/{y}.png
+  tile_upstream: http://tiles:80/tile/{z}/{x}/{y}.png
+  max_zoom: 19
+```
+
+Keep the existing solver settings. Explicit public provider URLs, if present, remain explicit opt-ins. Discovery in PR 23 must use http://overpass/api/interpreter when integrated.
+
+## Storage, health and recovery
+
+Generated service data is not part of the build context or Git. All processed databases are persisted under `docker/git-ignored`:
+
+| Service | Persistent directories |
+|---|---|
+| OSRM | osrm |
+| Tiles | tiles/database, tiles/cache |
+| Nominatim | nominatim, nominatim-state |
+| Overpass | overpass, overpass-state |
+| Application provider cache | cache |
+
+These are independent of `data/tourguide.db`. Do not remove the application database when rebuilding OSM data. Docker volume pruning does not remove bind-mounted data.
+
+Allow substantial free disk space beyond the extract itself: OSRM temporarily copies the PBF, Overpass converts it to compressed XML, and both PostgreSQL services create spatial indexes. Peak disk and RAM depend on extract size and import concurrency. The Monaco integration test is not a benchmark for Switzerland. Monitor `df -h`, `docker stats` and the import logs; if memory is insufficient, provision imports separately using Compose and then run the normal startup script. No exact Switzerland resource requirement has yet been measured.
+
+For diagnostics:
+
+```sh
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml ps -a
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml logs -f osrm-init tiles-init nominatim overpass
+```
+
+A normal restart reuses matching fingerprints. A changed extract, missing completion marker, or incomplete database causes initialization to fail instead of silently overwriting data.
+
+To recover from an interrupted import or deliberately replace an extract, stop the stack and move the affected processed directories (including associated state directories and tile cache) to a backup location outside `docker/git-ignored`. Do not remove just fingerprint files. Restart with the desired extract and the original application files. For a changed extract, rebuild all four providers together to avoid inconsistent regional versions.
+
+Existing OSRM and tile imports may be explicitly adopted after verifying that their artifacts came from the current extract. Stop the stack first:
 
 ```sh
 docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps -e TOURGUIDE_ADOPT_OSRM=1 osrm-init
 docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps -e TOURGUIDE_ADOPT_TILES=1 tiles-init
 ```
 
-For a deliberate rebuild, stop the service and move its processed directory to a backup location before restarting. Never remove completion markers alone to force a rebuild.
+Nominatim and Overpass untracked or incomplete databases must be backed up and rebuilt; no implicit adoption is supported.
 
-Nominatim and Overpass are configured to initialize from the local extract on first startup. Their image-specific import behavior still requires runtime verification.
+## Automated acceptance
 
-All new persistent service storage is bind-mounted below docker/git-ignored. Docker volume pruning does not delete those directories. Do not delete them to troubleshoot startup without first backing up the data.
+GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The production-size Switzerland import still needs validation on the target host. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
 
-The existing data/config.yaml remains the application configuration. Set geocoder.nominatim.base_url to http://nominatim:8080 when using that backend. The default tile proxy targets http://tiles:80/tile/{z}/{x}/{y}.png. Discovery must use http://overpass/api/interpreter when PR 23 is integrated.
-
-## Acceptance
-
-Verify image availability, first import, restart without reimport, map tiles, uncached geocoding and routing. Block external access after provisioning and repeat. Verify discovery after PR 23 is integrated. The development network is not an enforced egress boundary; offline testing remains necessary. No public fallback is intended.
-
-The image versions, import options and service readiness remain subject to real container validation. Kubernetes deployment is deliberately deferred.
+PR 23 discovery UI integration and Kubernetes deployment are deliberately outside PR 24.
