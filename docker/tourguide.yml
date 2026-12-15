@@ -103,12 +103,12 @@ services:
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/nominatim:/var/lib/postgresql/14/main
     overpass:
-        image: wiktorn/overpass-api:0.7.62
+        image: wiktorn/overpass-api:v0.7.62.11
         depends_on:
             overpass-source:
                 condition: service_completed_successfully
         healthcheck:
-            test: ["CMD-SHELL", "test -f /db/init_done && curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | grep -q '\"generator\"' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
+            test: ["CMD-SHELL", "test -f /db/init_done && curl -qfg --get --data-urlencode 'data=[out:json];node(1);out;' http://localhost/api/interpreter | grep -q '\"generator\"' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
             interval: 30s
             timeout: 20s
             retries: 20
