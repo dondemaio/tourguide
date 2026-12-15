@@ -10,7 +10,7 @@ _REQUEST_LOCK = Lock()
 
 
 class NominatimGeocoder(Geocoder):
-    def __init__(self, base_url="https://nominatim.openstreetmap.org", delay=1.0):
+    def __init__(self, base_url="http://nominatim:8080", delay=1.0):
         self.base_url = base_url.rstrip("/")
         if type(delay) not in (int, float) or not math.isfinite(delay) or delay < 0:
             raise ValueError("Geocoder delay must be a finite nonnegative number")
