@@ -20,6 +20,7 @@ async function setup(t) {
     const $ = id => w.document.getElementById(id);
     const calls = [], downloads = [];
     const handlers = new Map();
+    handlers.set("/api/map-config", () => response({tile_url:"/tiles/{z}/{x}/{y}.png",max_zoom:19}));
     handlers.set("/api/destinations", () => response([{id:"a", name:"Alpha", draft:true}, {id:"b", name:"Beta", draft:true}]));
     w.fetch = async (path, options = {}) => {
         const body = options.body ? JSON.parse(options.body) : undefined;
