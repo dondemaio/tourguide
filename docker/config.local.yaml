@@ -1,0 +1,19 @@
+cost_provider:
+  backend: osrm
+  osrm:
+    base_url: http://osrm:5000
+route_renderer:
+  backend: geojson
+geocoder:
+  backend: nominatim
+  nominatim:
+    base_url: http://nominatim:8080
+    delay: 0
+map:
+  tile_url: /tiles/{z}/{x}/{y}.png
+  tile_upstream: http://tiles:80/tile/{z}/{x}/{y}.png
+  max_zoom: 19
+discovery:
+  endpoint: http://overpass/api/interpreter
+solver:
+  time_limit_seconds: 30
