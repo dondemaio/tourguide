@@ -9,10 +9,14 @@ services:
             - ../data/config.yaml:/app/config.yaml
             - ./git-ignored/cache:/app/cache
         depends_on:
-            - osrm
-            - tiles
-            - nominatim
-            - overpass
+            osrm:
+                condition: service_healthy
+            tiles:
+                condition: service_healthy
+            nominatim:
+                condition: service_healthy
+            overpass:
+                condition: service_healthy
         ports:
             - "127.0.0.1:8000:8000"
     osrm:
@@ -23,6 +27,11 @@ services:
             - "5000:5000"
         volumes:
             - ./git-ignored/osrm:/data
+        healthcheck:
+            test: ["CMD-SHELL", "curl -fsS 'http://localhost:5000/nearest/v1/driving/8.54,47.37' >/dev/null"]
+            interval: 15s
+            timeout: 10s
+            retries: 20
         restart: unless-stopped
         depends_on:
             osrm-init:
@@ -39,6 +48,12 @@ services:
     tiles:
         image: overv/openstreetmap-tile-server:2.3.0
         command: run
+        healthcheck:
+            test: ["CMD-SHELL", "curl -fsS http://localhost/tile/7/66/44.png >/dev/null"]
+            interval: 30s
+            timeout: 25s
+            retries: 20
+            start_period: 5m
         depends_on:
             tiles-init:
                 condition: service_completed_successfully
@@ -59,6 +74,13 @@ services:
             - ./git-ignored/tiles/database:/data/database
     nominatim:
         image: mediagis/nominatim:4.4
+        shm_size: 1gb
+        healthcheck:
+            test: ["CMD-SHELL", "curl -fsS 'http://localhost:8080/status?format=json' >/dev/null"]
+            interval: 30s
+            timeout: 10s
+            retries: 20
+            start_period: 48h
         environment:
             PBF_PATH: /source/region.osm.pbf
             REPLICATION_URL: ""
@@ -71,11 +93,18 @@ services:
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/nominatim:/var/lib/postgresql/14/main
     overpass:
-        image: wiktorn/overpass-api:0.7.62.4
+        image: wiktorn/overpass-api:0.7.62
+        healthcheck:
+            test: ["CMD-SHELL", "curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | jq -e '.generator' >/dev/null"]
+            interval: 30s
+            timeout: 20s
+            retries: 20
+            start_period: 48h
         environment:
             OVERPASS_MODE: init
             OVERPASS_PLANET_URL: file:///source/region.osm.pbf
             OVERPASS_DIFF_URL: ""
+            OVERPASS_PLANET_PREPROCESS: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
             OVERPASS_USE_AREAS: "false"
             OVERPASS_STOP_AFTER_INIT: "false"
         volumes:
