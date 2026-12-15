@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
-source=/source/region.osm.pbf
-state=/state
+source=${1:-/source/region.osm.pbf}
+state=${2:-/state}
+database=${3:-/database}
 complete=${IMPORT_COMPLETE:?Missing upstream completion marker path}
 test -s "$source" || { echo "Missing source extract" >&2; exit 1; }
 fingerprint=$(sha256sum "$source")
@@ -17,10 +18,15 @@ if [ -f "$state/pending.sha256" ]; then
         # The health probe will finalize the fingerprint after checking the service.
         exit 0
     fi
-elif [ -n "$(ls -A /database)" ]; then
-    echo "Untracked database; move it to a backup location before importing" >&2
+fi
+entries=$(ls -A "$database")
+if [ -n "$entries" ]; then
+    if [ -f "$state/pending.sha256" ]; then
+        echo "Interrupted import; inspect database before restarting" >&2
+    else
+        echo "Untracked database; move it to a backup location before importing" >&2
+    fi
     exit 1
 fi
-test -z "$(ls -A /database)" || { echo "Interrupted import; inspect database before restarting" >&2; exit 1; }
 printf '%s\n' "$fingerprint" > "$state/pending.tmp"
 mv "$state/pending.tmp" "$state/pending.sha256"
