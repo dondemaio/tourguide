@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "${CI:-}" == true ]] || { echo "Run in a disposable CI checkout only" >&2; exit 1; }
 export TOURGUIDE_UID="$(id -u)" TOURGUIDE_GID="$(id -g)"
+export TOURGUIDE_OSRM_HEALTH_COORDINATES="7.425,43.738"
+export TOURGUIDE_TILE_HEALTH_PATH="12/2132/1493.png"
+export TOURGUIDE_IMPORT_GRACE_PERIOD="5m"
 compose=(docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml)
 offline=("${compose[@]}" -f tests/compose-offline.yml)
 rm -rf data docker/git-ignored
@@ -34,7 +37,7 @@ app.repository.add({"id": "existing", "name": "Existing destination", "location"
 '
 test -s data/tourguide.db
 test "$(find data -maxdepth 1 -type f | wc -l)" -eq 3
-bash docker/compose-up-build.sh
+timeout 30m bash docker/compose-up-build.sh
 curl --fail --silent --show-error http://127.0.0.1:8000/api/health
 "${compose[@]}" exec -T tourguide python - < tests/infrastructure_probe.py
 markers=(
@@ -50,7 +53,7 @@ done
 before=$(stat -c '%n %i %Y %Z' "${markers[@]}")
 # Recreate all containers on an internal Docker network with no external route.
 "${compose[@]}" down
-"${offline[@]}" up --no-build --wait
+"${offline[@]}" up --no-build --pull never --wait --wait-timeout 600
 "${offline[@]}" exec -T tourguide python - --offline < tests/infrastructure_probe.py
 test "$before" = "$(stat -c '%n %i %Y %Z' "${markers[@]}")"
 "${offline[@]}" down
