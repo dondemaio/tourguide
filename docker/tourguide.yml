@@ -27,6 +27,9 @@ services:
     tiles:
         image: overv/openstreetmap-tile-server:2.3.0
         command: run
+        depends_on:
+            tiles-init:
+                condition: service_completed_successfully
         environment:
             UPDATES: disabled
         volumes:
@@ -34,11 +37,12 @@ services:
             - ./git-ignored/tiles/cache:/data/tiles
     tiles-init:
         image: overv/openstreetmap-tile-server:2.3.0
-        profiles: [init]
-        command: import
+        entrypoint: ["/bin/sh", "/init-tiles.sh"]
+        command: []
         environment:
             UPDATES: disabled
         volumes:
+            - ./init-tiles.sh:/init-tiles.sh:ro
             - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
             - ./git-ignored/tiles/database:/data/database
     nominatim:
