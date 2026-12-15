@@ -8,6 +8,7 @@ import secrets
 import os
 from zoneinfo import available_timezones
 from pathlib import Path
+from requests import get as http_get
 from dataclasses import asdict
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -146,6 +147,29 @@ def create_app(application=None):
         # Provider exceptions can contain credentials or private addresses.
         logger.warning("Route provider or application operation failed: %s", type(exc).__name__)
         return JSONResponse(status_code=502, content={"detail": "Route provider or application operation failed"})
+
+    @app.get("/tiles/{z}/{x}/{y}.png")
+    def map_tile(request: Request, z: int, x: int, y: int):
+        if not 0 <= z <= 22 or not 0 <= x < 2**z or not 0 <= y < 2**z:
+            raise HTTPException(status_code=404, detail="Invalid tile coordinates")
+        settings = service(request).config.get("map", {})
+        upstream = settings.get("tile_upstream", "http://tiles:80/tile/{z}/{x}/{y}.png")
+        try:
+            with http_get(upstream.format(z=z, x=x, y=y), timeout=(3, 15),
+                          allow_redirects=False, stream=True) as result:
+                if result.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Tile unavailable")
+                if result.status_code != 200 or result.headers.get("Content-Type", "").split(";")[0] != "image/png":
+                    raise HTTPException(status_code=502, detail="Invalid tile provider response")
+                data = bytearray()
+                for chunk in result.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > 2_000_000:
+                        raise HTTPException(status_code=502, detail="Tile response too large")
+                return Response(content=bytes(data), media_type="image/png",
+                                headers={"Cache-Control": "public, max-age=86400"})
+        except RequestException as exc:
+            raise HTTPException(status_code=502, detail="Local tile service unavailable") from exc
 
     @app.get("/api/map-config")
     def map_config(request: Request):
