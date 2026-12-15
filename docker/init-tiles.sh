@@ -10,6 +10,8 @@ fingerprint=${fingerprint%% *}
 verify_database() {
     test -f "$db/planet-import-complete" || { echo "Missing upstream tile import completion marker" >&2; exit 1; }
 }
+mkdir -p /data/tiles
+chown renderer: /data/tiles
 if [ -f "$marker" ]; then
     test "$(cat "$marker")" = "$fingerprint" || { echo "Tile source changed; explicitly rebuild the tile database." >&2; exit 1; }
     verify_database
