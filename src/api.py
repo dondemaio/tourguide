@@ -147,6 +147,12 @@ def create_app(application=None):
         logger.warning("Route provider or application operation failed: %s", type(exc).__name__)
         return JSONResponse(status_code=502, content={"detail": "Route provider or application operation failed"})
 
+    @app.get("/api/map-config")
+    def map_config(request: Request):
+        settings = service(request).config.get("map", {})
+        return {"tile_url": settings.get("tile_url", "/tiles/{z}/{x}/{y}.png"),
+                "max_zoom": settings.get("max_zoom", 19)}
+
     @app.get("/api/timezones")
     def timezones():
         return sorted(available_timezones())
