@@ -31,13 +31,18 @@ This is an initial audit, not a complete repository inventory. Inspect deploymen
 
 Use the existing docker/tourguide.yml and docker/tourguide-dev.yml. Compose is development infrastructure, not a production deployment specification. Existing application data and configuration mounts remain unchanged.
 
-Reuse the existing data/switzerland-latest.osm.pbf extract. Tiles, Nominatim and Overpass mount this file read-only; OSRM retains its existing build and data preparation mechanism. No second download is needed. Do not overwrite existing processed data while services are running.
+Reuse the existing data/switzerland-latest.osm.pbf extract. Tiles, Nominatim and Overpass mount this file read-only; OSRM also mounts the extract read-only in its initialization service. No second download is needed. Do not overwrite existing processed data while services are running.
 
-From the repository root, initialize tiles once before starting the existing development script:
+The existing development startup script now starts the OSRM and tile initialization services automatically. They fingerprint the shared extract and refuse to overwrite untracked or interrupted databases.
+
+For existing successfully initialized data, stop the relevant runtime service, verify the database was created from the current extract, and adopt explicitly:
 
 ```sh
-docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps tiles-init
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps -e TOURGUIDE_ADOPT_OSRM=1 osrm-init
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps -e TOURGUIDE_ADOPT_TILES=1 tiles-init
 ```
+
+For a deliberate rebuild, stop the service and move its processed directory to a backup location before restarting. Never remove completion markers alone to force a rebuild.
 
 Nominatim and Overpass are configured to initialize from the local extract on first startup. Their image-specific import behavior still requires runtime verification.
 
