@@ -112,7 +112,7 @@ def test_osrm_render_rejects_failed_route(monkeypatch):
 
 def test_nominatim_public_delay_cannot_be_disabled():
     with pytest.raises(ValueError, match="one second"):
-        NominatimGeocoder(delay=0)
+        NominatimGeocoder(base_url="https://nominatim.openstreetmap.org", delay=0)
 
 
 def test_nominatim_failed_request_still_delays(monkeypatch):
@@ -132,3 +132,7 @@ def test_google_traffic_duration_without_fallback(monkeypatch):
         {"elements": [{"status": "OK", "duration_in_traffic": {"value": 42}}]}]}
     monkeypatch.setattr("backends.google.cost.requests.get", Mock(return_value=response))
     assert GoogleCostProvider("dummy").build_time_matrix(["A"], 0) == [[42]]
+
+
+def test_nominatim_defaults_to_local_service():
+    assert NominatimGeocoder(delay=0).base_url == "http://nominatim:8080"
