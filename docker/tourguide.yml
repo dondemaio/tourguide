@@ -39,7 +39,7 @@ services:
         environment:
             UPDATES: disabled
         volumes:
-            - ./git-ignored/osm-source/region.osm.pbf:/data/region.osm.pbf:ro
+            - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
             - ./git-ignored/tiles/database:/data/database
     nominatim:
         image: mediagis/nominatim:4.4
@@ -52,7 +52,7 @@ services:
             IMPORT_TIGER_ADDRESSES: "false"
             NOMINATIM_PASSWORD: local-nominatim
         volumes:
-            - ./git-ignored/osm-source:/source:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/nominatim:/var/lib/postgresql/14/main
     overpass:
         image: wiktorn/overpass-api:0.7.62.4
@@ -63,5 +63,5 @@ services:
             OVERPASS_USE_AREAS: "false"
             OVERPASS_STOP_AFTER_INIT: "false"
         volumes:
-            - ./git-ignored/osm-source:/source:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/overpass:/db
