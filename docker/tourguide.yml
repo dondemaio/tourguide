@@ -75,8 +75,11 @@ services:
     nominatim:
         image: mediagis/nominatim:4.4
         shm_size: 1gb
+        depends_on:
+            nominatim-source:
+                condition: service_completed_successfully
         healthcheck:
-            test: ["CMD-SHELL", "curl -fsS 'http://localhost:8080/status?format=json' >/dev/null"]
+            test: ["CMD-SHELL", "curl -fsS 'http://localhost:8080/status?format=json' >/dev/null && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
             interval: 30s
             timeout: 10s
             retries: 20
@@ -90,12 +93,16 @@ services:
             IMPORT_TIGER_ADDRESSES: "false"
             NOMINATIM_PASSWORD: local-nominatim
         volumes:
+            - ./git-ignored/nominatim-state:/state
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/nominatim:/var/lib/postgresql/14/main
     overpass:
         image: wiktorn/overpass-api:0.7.62
+        depends_on:
+            overpass-source:
+                condition: service_completed_successfully
         healthcheck:
-            test: ["CMD-SHELL", "curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | jq -e '.generator' >/dev/null"]
+            test: ["CMD-SHELL", "curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | jq -e '.generator' >/dev/null && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
             interval: 30s
             timeout: 20s
             retries: 20
@@ -108,5 +115,22 @@ services:
             OVERPASS_USE_AREAS: "false"
             OVERPASS_STOP_AFTER_INIT: "false"
         volumes:
+            - ./git-ignored/overpass-state:/state
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/overpass:/db
+
+    nominatim-source:
+        image: python:3.11-slim
+        entrypoint: ["/bin/sh", "/check-source.sh"]
+        volumes:
+            - ./check-source.sh:/check-source.sh:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/nominatim-state:/state
+
+    overpass-source:
+        image: python:3.11-slim
+        entrypoint: ["/bin/sh", "/check-source.sh"]
+        volumes:
+            - ./check-source.sh:/check-source.sh:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/overpass-state:/state
