@@ -24,6 +24,18 @@ services:
         volumes:
             - ./git-ignored/osrm:/data
         restart: unless-stopped
+        depends_on:
+            osrm-init:
+                condition: service_completed_successfully
+    osrm-init:
+        build:
+            context: ../
+            dockerfile: docker/Dockerfile.osrm
+        entrypoint: ["/bin/sh", "/init-osrm.sh"]
+        command: []
+        volumes:
+            - ../data/switzerland-latest.osm.pbf:/source/switzerland-latest.osm.pbf:ro
+            - ./git-ignored/osrm:/data
     tiles:
         image: overv/openstreetmap-tile-server:2.3.0
         command: run
