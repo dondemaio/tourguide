@@ -19,12 +19,17 @@ services:
                 condition: service_healthy
         ports:
             - "127.0.0.1:8000:8000"
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
     osrm:
         build:
             context: ../
             dockerfile: docker/Dockerfile.osrm
         ports:
-            - "5000:5000"
+            - "127.0.0.1:5000:5000"
         volumes:
             - ./git-ignored/osrm:/data
         healthcheck:
@@ -72,6 +77,7 @@ services:
             - ./init-tiles.sh:/init-tiles.sh:ro
             - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
             - ./git-ignored/tiles/database:/data/database
+            - ./git-ignored/tiles/cache:/data/tiles
     nominatim:
         image: mediagis/nominatim:4.4
         shm_size: 1gb
@@ -79,7 +85,7 @@ services:
             nominatim-source:
                 condition: service_completed_successfully
         healthcheck:
-            test: ["CMD-SHELL", "curl -fsS 'http://localhost:8080/status?format=json' >/dev/null && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
+            test: ["CMD-SHELL", "test -f /var/lib/postgresql/14/main/import-finished && curl -fsS 'http://localhost:8080/status?format=json' | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*0' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
             interval: 30s
             timeout: 10s
             retries: 20
@@ -102,7 +108,7 @@ services:
             overpass-source:
                 condition: service_completed_successfully
         healthcheck:
-            test: ["CMD-SHELL", "curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | jq -e '.generator' >/dev/null && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
+            test: ["CMD-SHELL", "test -f /db/init_done && curl -qfg 'http://localhost/api/interpreter?data=[out:json];node(1);out;' | grep -q '\"generator\"' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
             interval: 30s
             timeout: 20s
             retries: 20
@@ -126,6 +132,9 @@ services:
             - ./check-source.sh:/check-source.sh:ro
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/nominatim-state:/state
+            - ./git-ignored/nominatim:/database:ro
+        environment:
+            IMPORT_COMPLETE: /database/import-finished
 
     overpass-source:
         image: python:3.11-slim
@@ -134,3 +143,6 @@ services:
             - ./check-source.sh:/check-source.sh:ro
             - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
             - ./git-ignored/overpass-state:/state
+            - ./git-ignored/overpass:/database:ro
+        environment:
+            IMPORT_COMPLETE: /database/init_done
