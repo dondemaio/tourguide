@@ -31,7 +31,7 @@ This is an initial audit, not a complete repository inventory. Inspect deploymen
 
 Use the existing docker/tourguide.yml and docker/tourguide-dev.yml. Compose is development infrastructure, not a production deployment specification. Existing application data and configuration mounts remain unchanged.
 
-Place a regional OSM extract at docker/git-ignored/osm-source/region.osm.pbf. The existing OSRM build and data mount are retained for compatibility; use the same extract for its existing input. Do not overwrite existing processed data while services are running.
+Reuse the existing data/switzerland-latest.osm.pbf extract. Tiles, Nominatim and Overpass mount this file read-only; OSRM retains its existing build and data preparation mechanism. No second download is needed. Do not overwrite existing processed data while services are running.
 
 From the repository root, initialize tiles once before starting the existing development script:
 
