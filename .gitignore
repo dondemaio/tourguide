@@ -3,9 +3,8 @@
 .venv/
 data/*.pbf
 
-
 /cache/
-/docker/git-ignored/cache/
+/docker/git-ignored/
 
 /data/*.db
 /data/*.db-*
