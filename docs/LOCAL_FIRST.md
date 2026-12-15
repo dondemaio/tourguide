@@ -27,32 +27,26 @@ This is an initial audit, not a complete repository inventory. Inspect deploymen
 - Keep PR 23 draft until local discovery is available.
 
 
-## Local deployment (candidate configuration)
+## Development deployment
 
-Use `docker/compose.local.yaml` and `docker/config.local.yaml`. The stack uses an internal Docker network; only the application port is published to localhost. The configuration is not yet validated against a live deployment.
+Use the existing docker/tourguide.yml and docker/tourguide-dev.yml. Compose is development infrastructure, not a production deployment specification. Existing application data and configuration mounts remain unchanged.
 
-1. Obtain a regional OSM PBF extract (for Switzerland, Geofabrik's Switzerland extract) and save it as `data/osm/region.osm.pbf`. Record the extract date and checksum. Do not replace a live dataset during service operation.
-2. Build the application and pull service images while connected:
-   ```sh
-   docker compose -f docker/compose.local.yaml --profile init pull --ignore-buildable
-   docker compose -f docker/compose.local.yaml build
-   ```
-3. Initialize routing and raster tiles:
-   ```sh
-   docker compose -f docker/compose.local.yaml run --rm osrm-init
-   docker compose -f docker/compose.local.yaml run --rm tiles-init
-   ```
-4. Start runtime services with `docker compose -f docker/compose.local.yaml up -d`. Nominatim and Overpass initialize their databases from the same local extract. Monitor logs; initialization can take considerable time and disk space.
-5. Open the planner at localhost port 8000. Verify map tiles, address lookup, route calculation and destination management. Discovery remains on PR 23 and must consume the configured local endpoint when rebased.
+Place a regional OSM extract at docker/git-ignored/osm-source/region.osm.pbf. The existing OSRM build and data mount are retained for compatibility; use the same extract for its existing input. Do not overwrite existing processed data while services are running.
 
-### Updates
+From the repository root, initialize tiles once before starting the existing development script:
 
-Stop the stack and back up the application database and service volumes. Use a new Compose project name to build a replacement set of geographical volumes from a new extract, without deleting the previous volumes. Do not use down -v against a deployment containing data you need. Switch only after acceptance tests pass. No replication or automatic external downloads are intended.
+```sh
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml run --rm --no-deps tiles-init
+```
 
-### Offline acceptance
+Nominatim and Overpass are configured to initialize from the local extract on first startup. Their image-specific import behavior still requires runtime verification.
 
-After provisioning, disconnect external network access while retaining localhost and Docker networking. Verify both pages load all scripts, styles and marker images; pan and zoom; resolve an uncached address; calculate a route; restart services and repeat. Inspect browser network requests and service logs for external requests. Verify discovery after PR 23 is rebased. A successful mocked unit test is not a substitute for this procedure.
+All new persistent service storage is bind-mounted below docker/git-ignored. Docker volume pruning does not delete those directories. Do not delete them to troubleshoot startup without first backing up the data.
 
-### Outstanding validation
+The existing data/config.yaml remains the application configuration. Set geocoder.nominatim.base_url to http://nominatim:8080 when using that backend. The default tile proxy targets http://tiles:80/tile/{z}/{x}/{y}.png. Discovery must use http://overpass/api/interpreter when PR 23 is integrated.
 
-Confirm upstream image tags, import entrypoints, local file support, database paths, startup behavior, health checks and tile coverage with real containers. In particular, the Overpass image must accept a local extract without downloading or enabling replication. The candidate stack must not be treated as production-ready until these checks pass.
+## Acceptance
+
+Verify image availability, first import, restart without reimport, map tiles, uncached geocoding and routing. Block external access after provisioning and repeat. Verify discovery after PR 23 is integrated. The development network is not an enforced egress boundary; offline testing remains necessary. No public fallback is intended.
+
+The image versions, import options and service readiness remain subject to real container validation. Kubernetes deployment is deliberately deferred.
