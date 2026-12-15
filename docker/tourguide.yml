@@ -33,7 +33,7 @@ services:
         volumes:
             - ./git-ignored/osrm:/data
         healthcheck:
-            test: ["CMD-SHELL", "curl -fsS 'http://localhost:5000/nearest/v1/driving/8.54,47.37' >/dev/null"]
+            test: ["CMD-SHELL", "curl -fsS 'http://localhost:5000/nearest/v1/driving/${TOURGUIDE_OSRM_HEALTH_COORDINATES:-8.54,47.37}' >/dev/null"]
             interval: 15s
             timeout: 10s
             retries: 20
@@ -54,7 +54,7 @@ services:
         image: overv/openstreetmap-tile-server:2.3.0
         command: run
         healthcheck:
-            test: ["CMD-SHELL", "curl -fsS http://localhost/tile/7/66/44.png >/dev/null"]
+            test: ["CMD-SHELL", "curl -fsS http://localhost/tile/${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png} >/dev/null"]
             interval: 30s
             timeout: 25s
             retries: 20
@@ -89,7 +89,7 @@ services:
             interval: 30s
             timeout: 10s
             retries: 20
-            start_period: 48h
+            start_period: ${TOURGUIDE_IMPORT_GRACE_PERIOD:-48h}
         environment:
             PBF_PATH: /source/region.osm.pbf
             REPLICATION_URL: ""
@@ -112,7 +112,7 @@ services:
             interval: 30s
             timeout: 20s
             retries: 20
-            start_period: 48h
+            start_period: ${TOURGUIDE_IMPORT_GRACE_PERIOD:-48h}
         environment:
             OVERPASS_MODE: init
             OVERPASS_PLANET_URL: file:///source/region.osm.pbf
