@@ -18,7 +18,7 @@ services:
             overpass:
                 condition: service_healthy
         ports:
-            - "127.0.0.1:8000:8000"
+            - "8000:8000"
         healthcheck:
             test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
             interval: 5s

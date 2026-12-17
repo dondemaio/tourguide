@@ -32,7 +32,7 @@ Run from the repository root:
 bash docker/compose-up-build.sh
 ```
 
-This validates inputs and Compose configuration, builds images, starts four independent imports from the same read-only OSM extract as needed, waits for all provider health checks, then waits for application readiness. Open http://127.0.0.1:8000 only once startup succeeds. First imports are resource-intensive; do not interrupt them merely because the application port is not open yet. The helper scripts are invoked automatically via a shell and need not be run separately.
+This validates inputs and Compose configuration, builds images, starts four independent imports from the same read-only OSM extract as needed, waits for all provider health checks, then waits for application readiness. Open http://127.0.0.1:8000 once startup succeeds, or access the web UI at `http://<host-ip>:8000` from another device on the network. The web UI and application API are published on all host interfaces by default; restrict access to trusted networks using the host firewall. OSRM remains bound to localhost and the other provider services are not published. First imports are resource-intensive; do not interrupt them merely because the application port is not open yet. The helper scripts are invoked automatically via a shell and need not be run separately.
 
 The OSRM and tile initialization containers exit successfully after importing. Nominatim and Overpass perform their own imports in their runtime containers. The source-check containers exit successfully after checking the fingerprints. These exited initialization containers are expected.
 
