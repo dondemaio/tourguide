@@ -52,7 +52,9 @@ services:
             - ./git-ignored/osrm:/data
     tiles:
         image: overv/openstreetmap-tile-server:2.3.0
-        command: run
+        init: true
+        entrypoint: ["/bin/sh", "/start-tiles.sh"]
+        command: []
         healthcheck:
             test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/tile/${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png}"]
             interval: 30s
@@ -64,7 +66,12 @@ services:
                 condition: service_completed_successfully
         environment:
             UPDATES: disabled
+            TOURGUIDE_TILE_HEALTH_PATH: ${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png}
         volumes:
+            - ./start-tiles.sh:/start-tiles.sh:ro
+            - ./pre-render-tiles.py:/pre-render-tiles.py:ro
+            - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
+            - ../data/config.yaml:/data/config.yaml:ro
             - ./git-ignored/tiles/database:/data/database
             - ./git-ignored/tiles/cache:/data/tiles
     tiles-init:

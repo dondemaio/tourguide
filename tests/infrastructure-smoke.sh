@@ -28,6 +28,12 @@ solver:
   time_limit_seconds: 5
 cache:
   enabled: false
+map:
+  pre_render:
+    enabled: true
+    max_zoom: 15
+    threads: 2
+    min_free_gib: 1
 YAML
 "${compose[@]}" build tourguide
 "${compose[@]}" run --rm --no-deps --entrypoint python tourguide -c '
@@ -39,10 +45,28 @@ test -s data/tourguide.db
 test "$(find data -maxdepth 1 -type f | wc -l)" -eq 3
 timeout 30m bash docker/compose-up-build.sh
 curl --fail --silent --show-error http://127.0.0.1:8000/api/health
+wait_for_pre_render() {
+    local logs
+    for ((i=0; i<120; i++)); do
+        logs=$("$@" logs --no-color tiles)
+        if grep -Fq "Tile pre-render complete through zoom 15" <<< "$logs"; then
+            return
+        fi
+        if grep -Fq "Tile pre-render stopped:" <<< "$logs"; then
+            printf '%s\n' "$logs" >&2
+            return 1
+        fi
+        sleep 5
+    done
+    echo "Timed out waiting for Monaco tile pre-rendering" >&2
+    return 1
+}
+wait_for_pre_render "${compose[@]}"
 "${compose[@]}" exec -T tourguide python - < tests/infrastructure_probe.py
 markers=(
     docker/git-ignored/osrm/.tourguide-source.sha256
     docker/git-ignored/tiles/database/.tourguide-source.sha256
+    docker/git-ignored/tiles/cache/.tourguide-source.sha256
     docker/git-ignored/nominatim-state/source.sha256
     docker/git-ignored/overpass-state/source.sha256
 )
@@ -51,9 +75,17 @@ for marker in "${markers[@]}"; do
     test "$(cat "$marker")" = "$fingerprint"
 done
 before=$(stat -c '%n %i %Y %Z' "${markers[@]}")
+tile_snapshot() {
+    find docker/git-ignored/tiles/cache/default -name '*.meta' -printf '%P %s %T@\n' | sort
+}
+tiles_before=$(tile_snapshot)
+test -n "$tiles_before"
+test -n "$(find docker/git-ignored/tiles/cache/default/15 -name '*.meta' -print -quit)"
 # Recreate all containers on an internal Docker network with no external route.
 "${compose[@]}" down
 "${offline[@]}" up --no-build --pull never --wait --wait-timeout 600
+wait_for_pre_render "${offline[@]}"
+test "$tiles_before" = "$(tile_snapshot)"
 "${offline[@]}" exec -T tourguide python - --offline < tests/infrastructure_probe.py
 test "$before" = "$(stat -c '%n %i %Y %Z' "${markers[@]}")"
 "${offline[@]}" down

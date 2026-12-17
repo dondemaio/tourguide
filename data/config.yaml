@@ -29,3 +29,11 @@ cache:
     geocode_ttl_seconds: 2592000
     travel_ttl_seconds: 604800
     dataset_revision: "1"
+
+# Warm the persistent local map tile cache in the background.
+map:
+    pre_render:
+        enabled: true
+        max_zoom: 16
+        threads: 4
+        min_free_gib: 5

@@ -56,9 +56,73 @@ map:
   tile_url: /tiles/{z}/{x}/{y}.png
   tile_upstream: http://tiles:80/tile/{z}/{x}/{y}.png
   max_zoom: 19
+  pre_render:
+    enabled: true
+    max_zoom: 16
+    threads: 4
+    min_free_gib: 5
 ```
 
 Keep the existing solver settings. Explicit public provider URLs, if present, remain explicit opt-ins. Discovery in PR 23 must use http://overpass/api/interpreter when integrated.
+
+## Pre-rendering map tiles
+
+The tile server normally generates missing PNG tiles on demand. A cold cache
+can therefore be visibly slow while zooming or panning. The tile container
+automatically starts a background cache warmer after the native renderer becomes
+available. Application readiness does **not** wait for the warmer to finish.
+
+The defaults above also apply when an existing configuration omits
+`map.pre_render`. This setting is independent of the frontend's `map.max_zoom`:
+higher zoom levels remain available on demand up to the frontend limit.
+Set `enabled: false` to disable warming (for example when using another
+tile provider). Restart the tiles service after configuration changes.
+
+The warmer reads the bounds from the existing PBF header, falling back to a
+node scan if the header omits them. It processes only the corresponding
+Web Mercator metatiles, lowest zoom first, using the tile server's native
+`render_list` bulk renderer and no outside network access. The bounding
+rectangles can include some neighbouring territory. Existing current metatiles
+are reused, including those rendered during ordinary map use. There is no
+separate progress database: interruption, restart, or a missing cached
+metatile is handled by checking the cache itself. Rendering does not modify
+the original PBF or the provider databases.
+
+`threads` (1–32, default 4) limits parallel bulk requests; the server's
+own renderer thread count is a separate cap. The worker checks available
+space on the cache filesystem before each small batch of missing metatiles
+and stops if less than `min_free_gib` (1–1024, default 5) remains.
+This is a reserve check, not a hard disk quota: rendering and other services
+can still consume space after a check. Reduce the zoom or thread count if
+warming interferes with interactive use. `max_zoom` accepts 0–19.
+Every additional zoom level approximately quadruples the area tile count;
+for a Switzerland-sized bounding box, zoom 16 may consume many GB and take
+hours, while zoom 17+ can be significantly more expensive. Measure on the
+target host before increasing the limit.
+
+Monitor progress (the native renderer may also emit its own logs):
+
+```sh
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml logs -f tiles
+sudo du -sh docker/git-ignored/tiles/cache
+```
+
+Each completed zoom logs the number of metatiles checked and newly filled;
+`Tile pre-render complete through zoom 16` indicates the target was reached.
+If warming stops due to low disk space, configuration or rendering errors,
+ordinary on-demand rendering remains available. Correct the problem and
+restart only the tiles service to resume. Re-running the normal startup
+helper also starts warming after a container recreation:
+
+```sh
+docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml restart tiles
+```
+
+Upgrading an already initialized installation associates its existing cache
+with the verified tile database without another import. The cache records
+the regional source fingerprint; inconsistent or orphaned cache data is
+rejected rather than silently served. When deliberately changing the extract,
+move **both** the tile database and cache as documented below.
 
 ## Storage, health and recovery
 
@@ -98,6 +162,6 @@ Nominatim and Overpass untracked or incomplete databases must be backed up and r
 
 ## Automated acceptance
 
-GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The production-size Switzerland import still needs validation on the target host. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
+GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The smoke test also waits for the native tile cache warmer and verifies that its cached metatiles are unchanged during the offline restart. Target-host Switzerland pre-rendering time and cache size still need measurement. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
 
 PR 23 discovery UI integration and Kubernetes deployment are deliberately outside PR 24.
