@@ -2,7 +2,8 @@
   "name": "tourguide-frontend-tests",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.cjs",
+    "provision-assets": "node scripts/provision-web-assets.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

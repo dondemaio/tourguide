@@ -70,8 +70,14 @@ class ExportRequest(StrictModel):
 
 
 def create_app(application=None):
+    web = Path(__file__).parent / "web"
+    vendor = Path(os.getenv("TOURGUIDE_VENDOR_DIR", str(web / "vendor")))
+
     @asynccontextmanager
     async def lifespan(app):
+        if application is None and not vendor.is_dir():
+            logger.warning("Local web assets not found at %s. Run npm run provision-assets "
+                           "before using the web UI or API documentation.", vendor)
         app.state.application = application or Application.from_files(
             os.getenv("TOURGUIDE_CONFIG", "config.yaml"),
             os.getenv("TOURGUIDE_DESTINATIONS", "data/destinations.yaml"),
@@ -110,8 +116,6 @@ def create_app(application=None):
             return json.loads(base64.urlsafe_b64decode(encoded))
         except (ValueError, UnicodeError, TypeError) as exc:
             raise ValueError("Invalid or expired import review; review the file again") from exc
-    web = Path(__file__).parent / "web"
-    vendor = Path(os.getenv("TOURGUIDE_VENDOR_DIR", str(web / "vendor")))
     app.mount("/static/vendor", StaticFiles(directory=vendor, check_dir=False), name="vendor")
     app.mount("/static", StaticFiles(directory=web), name="static")
 

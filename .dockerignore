@@ -7,3 +7,5 @@ data
 cache
 docker/git-ignored
 .pytest_cache
+src/web/vendor
+src/web/.tourguide-vendor-*

@@ -16,11 +16,31 @@ These tests cover existing supported behavior, not all desired constraints. Mand
 With Node.js 22 installed, run from the repository root:
 
 ```sh
+npm ci --ignore-scripts --no-audit --no-fund
 node --check src/web/app.js
-node --test tests/route-editor.test.cjs
+node --check src/web/destinations.js
+node --test tests/*.test.cjs
 ```
 
 CI runs these checks alongside pytest. The tests evaluate actual editor functions with a minimal DOM stub; they do not replace browser integration or visual testing.
+
+## Native Uvicorn web asset integration
+
+After installing Python dependencies and with Node.js 22/npm installed:
+
+```sh
+npm run provision-assets
+python tests/native_web_assets_probe.py
+```
+
+The probe starts a real Uvicorn process without the Docker vendor-directory
+override, uses an isolated temporary application database/configuration,
+requests the planner, destinations, Swagger UI and ReDoc pages, and verifies
+that every referenced vendor asset is served locally (including Leaflet
+integrity hashes and image files). No OSRM extract or running providers are
+needed. Asset provisioning requires npm package access; the probe itself
+uses only localhost. CI runs both this native probe and the Docker
+infrastructure probe.
 
 ## Infrastructure integration
 

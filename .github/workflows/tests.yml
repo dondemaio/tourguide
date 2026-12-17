@@ -28,6 +28,10 @@ jobs:
       - run: node --test tests/*.test.cjs
 
       - run: node --check src/web/destinations.js
+      - name: Verify direct Uvicorn startup with locally provisioned web assets
+        run: |
+          npm run provision-assets
+          python tests/native_web_assets_probe.py
   docker-smoke:
     runs-on: ubuntu-latest
     steps:

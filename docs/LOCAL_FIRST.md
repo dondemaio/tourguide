@@ -36,6 +36,20 @@ This validates inputs and Compose configuration, builds images, starts four inde
 
 The OSRM and tile initialization containers exit successfully after importing. Nominatim and Overpass perform their own imports in their runtime containers. The source-check containers exit successfully after checking the fingerprints. These exited initialization containers are expected.
 
+## Native application development
+
+Docker Compose is the recommended way to initialize and operate the complete
+local infrastructure. For direct Uvicorn startup outside the application
+container, follow the [native development instructions](../WEB.md#native-development-without-the-application-container).
+Run `npm run provision-assets` once before starting the application. The
+same pinned asset provisioning script is used by the Docker build.
+Native assets live in `src/web/vendor/` by default; to use a different
+directory, pass it to `npm run provision-assets -- /path/to/vendor` and set
+`TOURGUIDE_VENDOR_DIR` to that directory when starting Uvicorn.
+Provisioning requires npm package access, but serving these assets requires
+no internet connection. Configure provider URLs reachable from the native
+application; this mode does not start the map provider containers.
+
 ## Local configuration
 
 Existing configuration is not silently rewritten. For a fully local setup, ensure these settings select the local services; merge them into the existing configuration rather than replacing unrelated settings.
@@ -162,6 +176,6 @@ Nominatim and Overpass untracked or incomplete databases must be backed up and r
 
 ## Automated acceptance
 
-GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The smoke test also waits for the native tile cache warmer and verifies that its cached metatiles are unchanged during the offline restart. Target-host Switzerland pre-rendering time and cache size still need measurement. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
+GitHub Actions also provisions the same assets for a direct native Uvicorn startup and requests the Web UI and documentation assets, including verifying Leaflet integrity hashes. GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The smoke test also waits for the native tile cache warmer and verifies that its cached metatiles are unchanged during the offline restart. Target-host Switzerland pre-rendering time and cache size still need measurement. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
 
 PR 23 discovery UI integration and Kubernetes deployment are deliberately outside PR 24.

@@ -8,3 +8,7 @@ data/*.pbf
 
 /data/*.db
 /data/*.db-*
+
+/node_modules/
+/src/web/vendor/
+/src/web/.tourguide-vendor-*/
