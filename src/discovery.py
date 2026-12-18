@@ -12,7 +12,7 @@ from opening_hours import opening_hours_to_time_windows
 
 ENDPOINT = "http://overpass/api/interpreter"
 MAX_RESULTS = 500
-MAX_SPAN = 1
+QUERY_TIMEOUT_SECONDS = 60
 logger = logging.getLogger(__name__)
 
 # Exact category aliases supplement literal name/brand/operator searches.
@@ -66,8 +66,6 @@ def validate_area(bounds, polygon=None):
     south, west, north, east = bounds
     if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
         raise ValueError("Invalid search bounds; use a non-wrapped visible map area")
-    if north-south > MAX_SPAN or east-west > MAX_SPAN:
-        raise ValueError("Search area too large; zoom in or draw a smaller area (maximum 1° latitude and longitude)")
     if polygon is None:
         return None
     if (not 3 <= len(polygon) <= 1000
@@ -106,10 +104,14 @@ def _literal_pattern(value):
 
 
 def build_query(query, bounds, polygon=None):
+    return _build_query(query, bounds, validate_area(bounds, polygon))
+
+
+def _build_query(query, bounds, points):
+    """Build a provider query from an already validated search area."""
     literal_query = " ".join(query.split())
     if not literal_query or len(literal_query) > 120 or any(ord(ch) < 32 for ch in literal_query):
         raise ValueError("Enter a search term of at most 120 characters")
-    points = validate_area(bounds, polygon)
     area = ",".join(f"{v:.7f}" for v in bounds)
     if points is not None:
         area = 'poly:"' + " ".join(f"{lat:.7f} {lon:.7f}" for lat, lon in points) + '"'
@@ -126,7 +128,7 @@ def build_query(query, bounds, polygon=None):
                        for key in ("shop", "amenity", "tourism", "craft"))
     clauses.extend(f'nwr["{key}"="{value}"]({area});'
                    for (key, value), aliases in ALIASES.items() if normalized_query in aliases)
-    return "[out:json][timeout:20];(" + "".join(dict.fromkeys(clauses)) + ");out center 501;"
+    return f"[out:json][timeout:{QUERY_TIMEOUT_SECONDS}];(" + "".join(dict.fromkeys(clauses)) + f");out center {MAX_RESULTS + 1};"
 
 
 def parse_hours(value):
@@ -246,10 +248,12 @@ def contains(polygon, lat, lon):
 
 
 def discover(query, bounds, polygon=None, endpoint=ENDPOINT):
+    # Only validate the original vertices against the original bounds. The
+    # validated vertices are rounded for OSM precision and may round outward.
     polygon = validate_area(bounds, polygon)
-    overpass_query = build_query(query, bounds, polygon)
+    overpass_query = _build_query(query, bounds, polygon)
     logger.debug("Overpass query: %s", overpass_query)
-    response = requests.post(endpoint, data={"data": overpass_query}, timeout=(5, 30))
+    response = requests.post(endpoint, data={"data": overpass_query}, timeout=(5, QUERY_TIMEOUT_SECONDS + 15))
     response.raise_for_status()
     try:
         payload = response.json()
@@ -263,11 +267,10 @@ def discover(query, bounds, polygon=None, endpoint=ENDPOINT):
         logger.warning("Unexpected Overpass response: status=%s body=%r", response.status_code, response.text[:1000])
         raise RuntimeError("Invalid Overpass response; see backend logs")
     elements = payload["elements"]
-    if len(elements) > MAX_RESULTS:
-        raise ValueError(f"More than {MAX_RESULTS} results; narrow the search area or term")
+    truncated = len(elements) > MAX_RESULTS
     south, west, north, east = bounds
     records = {}
-    for element in elements:
+    for element in elements[:MAX_RESULTS]:
         record = normalize_element(element)
         if record is None:
             continue
@@ -276,4 +279,4 @@ def discover(query, bounds, polygon=None, endpoint=ENDPOINT):
         # A way/relation intersecting the query area can have its center outside.
         if south <= lat <= north and west <= lon <= east and (polygon is None or contains(polygon, lat, lon)):
             records.setdefault(record["provider_ids"]["osm"], record)
-    return list(records.values())
+    return list(records.values()), truncated

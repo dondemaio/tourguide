@@ -1,7 +1,7 @@
 from unittest.mock import Mock
 import unittest
 
-from discovery import ENDPOINT, build_query, discover, normalize_element, parse_hours, validate_area
+from discovery import ENDPOINT, MAX_RESULTS, build_query, discover, normalize_element, parse_hours, validate_area
 from unittest.mock import patch
 
 
@@ -41,7 +41,7 @@ class TestDiscovery(unittest.TestCase):
             build_query(term + "ß", BOUNDS)
 
     def test_invalid_areas(self):
-        for bounds in ([47.4,8.6,49,8.7], [47.5,8.6,47.4,8.7], [0,170,1,-170], [float("nan"),8.6,47.5,8.7]):
+        for bounds in ([47.4,8.6,91,8.7], [47.5,8.6,47.4,8.7], [0,170,1,-170], [float("nan"),8.6,47.5,8.7]):
             with self.subTest(bounds=bounds), self.assertRaises(ValueError):
                 build_query("bakery", bounds)
         for polygon in ([[47.4,8.6],[47.4,8.6],[47.5,8.7]], [[47.4,8.6],[47.5,8.7],[47.4,8.7],[47.5,8.6]],
@@ -79,23 +79,47 @@ class TestDiscovery(unittest.TestCase):
     @patch("discovery.requests.post")
     def test_local_endpoint_polygon_and_deduplication(self, post):
         post.return_value.json.return_value = {"elements":[node(),node(),node(2,47.49,8.69),node(3,47.6,8.62),None]}
-        results = discover("bakery", BOUNDS, POLYGON)
+        results, truncated = discover("bakery", BOUNDS, POLYGON)
+        self.assertFalse(truncated)
         self.assertEqual([r["provider_ids"]["osm"] for r in results], ["node/1"])
         self.assertEqual(post.call_args.args[0], ENDPOINT)
-        self.assertEqual(post.call_args.kwargs["timeout"], (5,30))
+        self.assertEqual(post.call_args.kwargs["timeout"], (5,75))
         discover("bakery", BOUNDS, endpoint="http://other/api/interpreter")
         self.assertEqual(post.call_args.args[0], "http://other/api/interpreter")
 
     @patch("discovery.requests.post")
-    def test_incomplete_and_excessive_results_fail_without_partial_success(self, post):
+    def test_incomplete_provider_response_fails_without_partial_success(self, post):
         for payload in ({"elements":[], "remark":"runtime error"}, {"unexpected":[]}, None):
             post.return_value.json.return_value = payload
             with self.assertRaises(RuntimeError):
                 discover("bakery", BOUNDS)
-        post.return_value.json.return_value = {"elements":[node()] * 501}
-        with self.assertRaisesRegex(ValueError, "More than 500"):
-            discover("bakery", BOUNDS)
         post.return_value.json.side_effect = ValueError("not JSON")
         post.return_value.text = "not JSON"
         with self.assertRaises(RuntimeError):
             discover("bakery", BOUNDS)
+
+
+    @patch("discovery.requests.post")
+    def test_lasso_with_outward_rounded_extrema_reaches_overpass(self, post):
+        bounds = [47.40000004, 8.60000004, 47.50000001, 8.70000001]
+        south, west, north, east = bounds
+        polygon = [[south, west], [north, west], [south, east]]
+        post.return_value.json.return_value = {"elements":[node(),node(2,47.49,8.69)]}
+        results, truncated = discover("bakery", bounds, polygon)
+        self.assertFalse(truncated)
+        self.assertEqual([r["provider_ids"]["osm"] for r in results], ["node/1"])
+        post.assert_called_once()
+        self.assertIn('poly:"47.4000000 8.6000000', post.call_args.kwargs["data"]["data"])
+
+    @patch("discovery.requests.post")
+    def test_country_scale_search_returns_results_and_reports_provider_limit(self, post):
+        bounds = [45.5, 5.5, 48.2, 11.0]  # Includes the whole Swiss extract.
+        elements = [node(key, 47.42, 8.62) for key in range(1, MAX_RESULTS + 2)]
+        for count in (1, MAX_RESULTS, MAX_RESULTS + 1):
+            with self.subTest(count=count):
+                post.return_value.json.return_value = {"elements": elements[:count]}
+                records, truncated = discover("bakery", bounds)
+                self.assertEqual(len(records), min(MAX_RESULTS, count))
+                self.assertEqual(truncated, count > MAX_RESULTS)
+                self.assertIn("(45.5000000,5.5000000,48.2000000,11.0000000)", post.call_args.kwargs["data"]["data"])
+                self.assertIn(f"out center {MAX_RESULTS + 1};", post.call_args.kwargs["data"]["data"])

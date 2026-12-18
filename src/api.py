@@ -319,19 +319,22 @@ def create_app(application=None):
         return PlainTextResponse((resources / files[resource]).read_text(encoding="utf-8"))
 
     @app.post("/api/discovery/search")
-    def discovery_search(body: DiscoveryRequest, request: Request):
+    def discovery_search(body: DiscoveryRequest, request: Request, response: Response):
         try:
             endpoint = service(request).config.get("discovery", {}).get("endpoint", ENDPOINT)
-            records = discover(body.query, body.bounds, body.polygon, endpoint=endpoint)
+            records, truncated = discover(body.query, body.bounds, body.polygon, endpoint=endpoint)
         except RequestException as exc:
-            response = exc.response
-            code = response.status_code if response is not None else None
+            upstream_response = exc.response
+            code = upstream_response.status_code if upstream_response is not None else None
             logger.warning("Discovery provider request failed: %s", exc)
             detail = f"Overpass returned HTTP {code}" if code is not None else f"Overpass request failed ({type(exc).__name__})"
             raise HTTPException(status_code=502, detail=detail + "; try again later") from exc
         except RuntimeError as exc:
             logger.warning("Discovery provider response failed: %s", exc)
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        # Keep the existing candidate-array response contract while explicitly
+        # reporting that the provider returned more than the bounded result set.
+        response.headers["X-Tourguide-Discovery-Truncated"] = str(truncated).lower()
         results = review_records(records, service(request).repository)
         payloads = [asdict(candidate) for candidate in results]
         return [{**payload, "review_signature": sign_candidate(payload, "discovery")} for payload in payloads]

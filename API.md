@@ -98,10 +98,16 @@ category values. The default provider is the Compose-local Overpass endpoint
 (`http://overpass/api/interpreter`); override it explicitly using `discovery.endpoint`
 in the configuration. There is no automatic public fallback.
 
-The service requires a non-wrapped area no larger than one degree in either direction,
-and rejects invalid polygons, incomplete provider responses and searches returning
-more than 500 elements. Narrow or retry the search when instructed. Results use the
-same candidate review shape as file import, with OSM provider identity and metadata.
+Country-wide and other large non-wrapped areas are supported without a fixed
+geographic span limit. Invalid polygons and incomplete provider responses are
+rejected. Each query has a 60-second Overpass execution budget and returns up to
+500 provider objects for review. The response body remains a candidate array with
+OSM provider identity and metadata. The `X-Tourguide-Discovery-Truncated` response
+header is `true` if more provider objects matched than the limit, otherwise `false`.
+Invalid or out-of-area objects are filtered, so the array can contain fewer than
+500 candidates even when truncated. Searching smaller areas or more specific terms
+can reveal additional matches. A non-truncated result is not a guarantee of
+complete or current business coverage in the imported OSM extract.
 
 `POST /api/discovery/import` accepts `{"candidates":[...],"use_opening_hours":false}`.
 Send originally signed selected candidates from one or more searches (indices may

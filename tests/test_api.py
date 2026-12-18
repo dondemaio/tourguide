@@ -217,10 +217,11 @@ def _discovery_search(client, monkeypatch, id=1, hours="24/7"):
     from discovery import normalize_element, ENDPOINT
     record = normalize_element({"type":"node", "id":id, "lat":47.42, "lon":8.62+id/1000,
                                 "tags":{"name":f"Bakery {id}", "shop":"bakery", "opening_hours":hours}})
-    mocked = Mock(return_value=[record])
+    mocked = Mock(return_value=([record], False))
     monkeypatch.setattr("api.discover", mocked)
     response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[47.4,8.6,47.5,8.7]})
     assert response.status_code == 200, response.text
+    assert response.headers["X-Tourguide-Discovery-Truncated"] == "false"
     mocked.assert_called_once_with("bakery", [47.4,8.6,47.5,8.7], None,
                                    endpoint=client.app.state.application.config.get("discovery", {}).get("endpoint", ENDPOINT))
     return response.json()[0]
@@ -270,9 +271,27 @@ def test_discovery_invalid_area_and_provider_failure(client, monkeypatch):
     from requests.exceptions import Timeout
     from discovery import discover
     monkeypatch.setattr("api.discover", discover)
-    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[0,0,20,20]})
+    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[20,0,0,20]})
     assert response.status_code == 422
     monkeypatch.setattr("discovery.requests.post", Mock(side_effect=Timeout("private upstream information")))
     response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[47.4,8.6,47.5,8.7]})
     assert response.status_code == 502
     assert "private upstream information" not in response.text
+
+
+def test_discovery_country_scale_partial_results_are_reviewable(client, monkeypatch):
+    from discovery import MAX_RESULTS
+    elements = [{"type":"node","id":key,"lat":47.42,"lon":8.62+key/10000,
+                 "tags":{"name":f"Bakery {key}","shop":"bakery"}}
+                for key in range(1, MAX_RESULTS + 2)]
+    provider = Mock()
+    provider.return_value.json.return_value = {"elements":elements}
+    monkeypatch.setattr("discovery.requests.post", provider)
+    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[45.5,5.5,48.2,11.0]})
+    assert response.status_code == 200, response.text
+    assert response.headers["X-Tourguide-Discovery-Truncated"] == "true"
+    candidates = response.json()
+    assert len(candidates) == MAX_RESULTS
+    first = candidates[0]
+    assert first["review_signature"] and first["status"] == "new"
+    assert client.post("/api/discovery/import", json={"candidates":[first]}).json()[0]["status"] == "added"

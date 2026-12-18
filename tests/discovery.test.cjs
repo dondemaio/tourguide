@@ -34,7 +34,7 @@ beforeEach(()=>{
         calls.push({url,body:options?.body?JSON.parse(options.body):null});
         if(!responses.length)throw Error("Unexpected request");
         const response=responses.shift();
-        return {ok:!response.error,status:response.error?502:200,json:async()=>response.error?{detail:response.error}:response};
+        return {ok:!response.error,status:response.error?502:200,headers:{get:name=>name==="X-Tourguide-Discovery-Truncated"&&response.truncated?"true":"false"},json:async()=>response.error?{detail:response.error}:response.candidates||response};
     }});
     vm.runInContext(source.slice(0,source.indexOf('$("saved-plan").onchange'))+source.slice(source.indexOf("function initializeDiscovery()")),context);
     run("map=mapStub;filterCatalog=()=>{};drawCatalogMarkers=()=>{};initializeDiscovery();");
@@ -128,4 +128,29 @@ test("custom search area is submitted and can be cleared independently of result
     click("discovery-area-clear");
     assert.equal(nodes.get("discovery-area-status").textContent,"Visible map area");
     assert.equal(markers.length,1);
+});
+
+
+test("country-wide capped searches show partial results and retain the warning until reset",async()=>{
+    run("map.getBounds=()=>({getSouth:()=>45.5,getWest:()=>5.5,getNorth:()=>48.2,getEast:()=>11});");
+    nodes.get("discovery-query").value="bakery";
+    responses.push({candidates:[record(1)],truncated:true});
+    await click("discovery-search");
+    assert.deepEqual(calls[0].body.bounds,[45.5,5.5,48.2,11]);
+    assert.equal(markers.length,1);
+    assert.match(nodes.get("discovery-status").textContent,/500 provider matches/i);
+    assert.match(nodes.get("discovery-count").textContent,/partial results/i);
+    change(0,true);
+    responses.push([record(2)]);
+    await click("discovery-search");
+    assert.equal(markers.length,2);
+    assert.equal(isSelected(0),true);
+    assert.match(nodes.get("discovery-count").textContent,/partial results/i);
+    nodes.get("discovery-query").value="Cheese";
+    responses.push([record(3)]);
+    await click("discovery-search");
+    assert.equal(markers.length,1);
+    assert.doesNotMatch(nodes.get("discovery-count").textContent,/partial results/i);
+    click("discovery-clear");
+    assert.doesNotMatch(nodes.get("discovery-count").textContent,/partial results/i);
 });

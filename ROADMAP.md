@@ -88,7 +88,7 @@ Later extensions: multiple areas, additive/subtractive selection, editable polyg
 
 ## Discovery ingestion design
 
-Use a provider-independent normalized candidate review workflow shared with file imports. The initial backend uses local Overpass viewport and drawn polygon searches, an explicit search button, category aliases and separate discovery markers. Search results retain provider identity, raw hours and provenance, and selected results use the shared duplicate-aware import workflow without overwriting catalog records. Missing or unverified hours remain drafts until explicitly reviewed and accepted. Future enrichment and configurable category mappings remain optional.
+Use a provider-independent normalized candidate review workflow shared with file imports. The initial backend uses local Overpass viewport and drawn polygon searches, an explicit search button, category aliases and separate discovery markers. Search results retain provider identity, raw hours and provenance, and selected results use the shared duplicate-aware import workflow without overwriting catalog records. Missing or unverified hours remain drafts until explicitly reviewed and accepted. User testing found insufficient shop coverage and stale business metadata for real-world shop discovery, despite satisfactory address and street lookup. Keep the local provider as an optional source of candidates; use external discovery tools and the manual/YAML catalog workflows when coverage is inadequate. Before investing in additional providers, assess coverage, recency, accuracy and offline/privacy trade-offs against representative known businesses. Future enrichment and configurable category mappings remain optional.
 
 ## Future scheduling preferences
 

@@ -5,7 +5,7 @@ let catalogLayer, unresolvedCatalogCount=0;
 const catalogMarkers = new Map(), candidateSelection = new Set();
 let collisionFrame;
 let lassoMode=false, lassoStroke=null, lassoOutline=null, lassoNavigation=[];
-let discoveryLayer, discoveryAreaLayer, discoveryArea=null, discoveryQuery="", discoveryBusy=false, searchDrawing=false;
+let discoveryLayer, discoveryAreaLayer, discoveryArea=null, discoveryQuery="", discoveryBusy=false, searchDrawing=false, discoveryTruncated=false;
 const discoveries=new Map(), discoverySelected=new Set();
 let suppressedPointer=null, suppressClickUntil=0;
 
@@ -36,7 +36,7 @@ function element(tag, text) {
     node.textContent = text;
     return node;
 }
-async function request(url, options) {
+async function request(url, options, onResponse) {
     const response = await fetch(url, options);
     if (response.status === 204) return null;
     let data;
@@ -47,10 +47,11 @@ async function request(url, options) {
         error.issues = data.issues || (Array.isArray(data.detail) ? data.detail.map(i=>({field:i.loc.filter(p=>p!=="body" && p!=="plan").join("."),message:i.msg,severity:"error"})) : []);
         throw error;
     }
+    onResponse?.(response);
     return data;
 }
-function post(url,body) {
-    return request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+function post(url,body,onResponse) {
+    return request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)},onResponse);
 }
 function duration(seconds) {
     const minutes = Math.floor(seconds / 60);
@@ -958,7 +959,7 @@ function initializeDiscovery() {
         $("discovery-area-clear").disabled=discoveryBusy||!discoveryArea;
         $("discovery-area-status").textContent=discoveryArea?"Custom search area":"Visible map area";
         $("discovery-import").disabled=discoveryBusy||!discoverySelected.size;
-        $("discovery-count").textContent=discoveries.size+" results · "+discoverySelected.size+" selected";
+        $("discovery-count").textContent=discoveries.size+" results · "+discoverySelected.size+" selected"+(discoveryTruncated?" · Partial results (search limit reached)":"");
         const hasHours=[...discoverySelected].some(key=>discoveries.get(key)?.record?.opening_hours?.length);
         $("discovery-use-hours").disabled=discoveryBusy||!hasHours;
         if(!hasHours)$("discovery-use-hours").checked=false;
@@ -985,9 +986,12 @@ function initializeDiscovery() {
         // Normalize only the accumulation key, never the provider search term.
         const criteria=query.toLowerCase();
         const bounds=discoveryArea?L.latLngBounds(discoveryArea):map.getBounds();
-        const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()],polygon:discoveryArea?discoveryArea.map(p=>[p.lat,p.lng]):null});
-        if(criteria!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
+        let truncated=false;
+        const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()],polygon:discoveryArea?discoveryArea.map(p=>[p.lat,p.lng]):null},
+            response=>{truncated=response.headers.get("X-Tourguide-Discovery-Truncated")==="true";});
+        if(criteria!==discoveryQuery){discoveries.clear();discoverySelected.clear();discoveryTruncated=false;}
         discoveryQuery=criteria;
+        discoveryTruncated=discoveryTruncated||truncated;
         $("discovery-use-hours").checked=false;
         for(const candidate of results){
             const key=candidate.record?.provider_ids?.osm;
@@ -996,7 +1000,7 @@ function initializeDiscovery() {
             if(candidate.status!=="new")discoverySelected.delete(key);
         }
         const invalid=results.filter(candidate=>!discoveryPoint(candidate.record)).length;
-        status(results.length+" results in this area."+(invalid?" "+invalid+" invalid results omitted.":"")+" Purple: new · Gold: selected · Gray: existing or unavailable.");
+        status(results.length+" results in this area."+(truncated?" Limited to the first 500 provider matches; refine the term or search a smaller area for more complete results.":"")+(invalid?" "+invalid+" invalid results omitted.":"")+" Purple: new · Gold: selected · Gray: existing or unavailable.");
     });
     $("discovery-query").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("discovery-search").click();}};
     $("discovery-draw").onclick=()=>{
@@ -1012,7 +1016,7 @@ function initializeDiscovery() {
     };
     $("discovery-clear").onclick=()=>{
         if(lassoMode&&searchDrawing)setLassoMode(false);
-        discoveries.clear();discoverySelected.clear();discoveryQuery="";
+        discoveries.clear();discoverySelected.clear();discoveryQuery="";discoveryTruncated=false;
         $("discovery-use-hours").checked=false;render();status("Discovery results cleared.");
     };
     $("discovery-import").onclick=()=>execute("Importing selected discoveries…",async()=>{

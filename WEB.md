@@ -52,9 +52,11 @@ Choose Draw selection, then press and drag on the map and release. The outline c
 ## Discover destinations
 
 Enter a search term (for example, bakery, Hofladen, or a shop name) in **Search
-OpenStreetMap** and click **Search area**. The search uses the visible map area;
-zoom in if it is too large or has too many results. To search a custom area,
-click **Draw search area**, draw a non-crossing closed outline as for catalog
+OpenStreetMap** and click **Search area**. The search uses the visible map area,
+including country-wide views. A search returning more than 500 provider matches
+shows a partial result with a persistent warning. Use a more specific term or
+search smaller areas to find additional places; a timed-out search may also need
+a narrower query. To search a custom area, click **Draw search area**, draw a non-crossing closed outline as for catalog
 selection, then click Search area. The purple outline remains until Clear area
 is clicked; it is independent of catalog selection.
 
@@ -69,9 +71,15 @@ or the result checkbox below the map.
 
 The result list shows addresses or coordinates, available opening hours,
 website and duplicate status. The search covers named OSM objects with usable
-positions in the local extract; OSM data may be incomplete or outdated and
-does not guarantee comprehensive business coverage. Way and relation locations
-are their reported centers, not necessarily entrances.
+positions in the local extract. User testing found that a substantial number of
+previously visited shops were missing and some shop details were years out of date,
+even though address and street lookup was satisfactory. OSM discovery is therefore
+an optional source of leads, not a comprehensive or authoritative business
+directory. An updated extract can improve recency but cannot fill unmapped shops.
+Use external discovery tools for better coverage as needed, verify the current
+business information, and add destinations manually or through the existing YAML
+import workflow. Way and relation locations are their reported centers, not
+necessarily entrances.
 
 Select new results and click **Import selected discoveries**. The catalog uses
 the shared duplicate review and rechecks current data on import; no existing
