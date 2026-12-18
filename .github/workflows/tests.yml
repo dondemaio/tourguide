@@ -28,6 +28,10 @@ jobs:
       - run: node --test tests/*.test.cjs
 
       - run: node --check src/web/destinations.js
+      - name: Verify direct Uvicorn startup with locally provisioned web assets
+        run: |
+          npm run provision-assets
+          python tests/native_web_assets_probe.py
   docker-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -36,3 +40,19 @@ jobs:
       - name: Verify packaged exchange resources
         run: |
           docker run --rm --entrypoint python tourguide:test -c 'from pathlib import Path; import api; p = Path(api.__file__).parent / "resources/exchange/destinations"; assert all((p / name).is_file() for name in ("format.md", "schema.json", "example.yaml", "ai_instructions.md"))'
+  infrastructure-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean startup, offline restart and extract mismatch
+        run: bash tests/infrastructure-smoke.sh
+      - name: Collect service diagnostics
+        if: always()
+        run: |
+          docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml ps -a
+          docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml logs --no-color --tail=300
+          df -h
+      - name: Stop test stack
+        if: always()
+        run: docker compose -f docker/tourguide.yml -f docker/tourguide-dev.yml down --remove-orphans

@@ -1,3 +1,9 @@
+FROM node:22-alpine AS frontend-assets
+WORKDIR /assets
+COPY package.json ./
+COPY scripts/provision-web-assets.cjs scripts/
+RUN npm run provision-assets -- /assets/vendor
+
 FROM python:3.11-slim
 
 # Install system dependencies required by OR-Tools
@@ -21,6 +27,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy source code only
 COPY src/ src/
+COPY --from=frontend-assets /assets/vendor/ /opt/tourguide/vendor/
+ENV TOURGUIDE_VENDOR_DIR=/opt/tourguide/vendor
 
 # Set PYTHONPATH so imports work
 ENV PYTHONPATH="/app/src"

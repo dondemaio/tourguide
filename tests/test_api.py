@@ -173,3 +173,41 @@ def test_exchange_schema(client):
     assert not validator.is_valid([{"name": "Museum"}])
     assert not validator.is_valid([{"name": "Museum", "draft": True, "provenance": {"candidate": {"notes": 1}}}])
     assert validator.is_valid([{"name": "Museum", "location": "A", "opening_hours": [{"days": ["Mon", "Tuesday"], "times": ["09:00-18:00"]}]}])
+
+
+def test_local_map_defaults(client):
+    assert client.get("/api/map-config").json() == {
+        "tile_url": "/tiles/{z}/{x}/{y}.png", "max_zoom": 19}
+    assert client.get("/tiles/2/4/0.png").status_code == 404
+
+
+def test_local_tile_proxy(client, monkeypatch):
+    upstream = Mock()
+    upstream.__enter__ = Mock(return_value=upstream)
+    upstream.__exit__ = Mock(return_value=False)
+    upstream.status_code = 200
+    upstream.headers = {"Content-Type": "image/png"}
+    upstream.iter_content.return_value = [b"png"]
+    get = Mock(return_value=upstream)
+    monkeypatch.setattr("api.http_get", get)
+    response = client.get("/tiles/2/1/0.png")
+    assert response.status_code == 200
+    assert response.content == b"png"
+    assert get.call_args.args[0] == "http://tiles:80/tile/2/1/0.png"
+    assert get.call_args.kwargs["allow_redirects"] is False
+
+
+def test_api_documentation_uses_local_assets(client):
+    swagger = client.get("/docs")
+    assert swagger.status_code == 200
+    assert "/static/vendor/swagger/swagger-ui-bundle.js" in swagger.text
+    assert "/static/vendor/swagger/swagger-ui.css" in swagger.text
+    assert '"validatorUrl": null' in swagger.text
+    redoc = client.get("/redoc")
+    assert redoc.status_code == 200
+    assert "/static/vendor/redoc/redoc.standalone.js" in redoc.text
+    for document in (swagger, redoc):
+        assert "https://cdn" not in document.text
+        assert "https://fonts.googleapis.com" not in document.text
+        assert "/static/favicon.svg" in document.text
+    assert client.get("/openapi.json").status_code == 200

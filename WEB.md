@@ -5,13 +5,39 @@ Saved plans are loaded from SQLite. Create, edit, duplicate, save or delete plan
 
 The API retains the configured rendering output. For OSRM cost calculations it additionally supplies GeoJSON road geometry (reusing the configured rendering if already GeoJSON). Other cost providers currently show markers only when coordinates are available. Geometry failures are reported without discarding the itinerary when the configured renderer succeeds. No straight lines are presented as road geometry.
 
-Leaflet 1.9.4 is loaded from unpkg with integrity checks; OpenStreetMap tiles are requested from the browser. Internet access is required for the map library and basemap, and tile requests disclose the viewed map area to the tile service. The itinerary works without Leaflet. No separate frontend build or container is required.
+Leaflet 1.9.4 and its assets are packaged in the application image (or provisioned for native development as described below) and served with integrity checks. By default the browser requests same-origin tiles from the application proxy, which uses the local tile service. Local operation does not require browser internet access after provisioning. Alternative tile endpoints are explicit configuration choices. The itinerary works without Leaflet. See [local-first deployment](docs/LOCAL_FIRST.md).
 
 Destination management is available on the Destinations page. The route editor supports a shared date, timezone, linked endpoint locations, visit durations, optional priorities and date-specific opening-hour overrides. Preliminary checks run without routing providers; warnings do not block optional visits. The shared navigation header remains sticky on both pages; Save and Calculate remain visible in a second sticky toolbar on the planner, and the catalog search, status filter, Refresh and New destination controls remain sticky on the Destinations page (except on very short screens). API documentation remains available at /docs. This is a trusted local application, not a public deployment.
 
-The editable visit table lists destinations in input order. Identical coordinates share a marker; Leaflet.markercluster 1.5.3 (also loaded from unpkg) groups nearby markers and spiderfies at maximum zoom. Visible labels are filtered for collisions, prioritizing the selected marker. If the cluster plugin fails to load, individual markers and collision filtering remain available.
+The editable visit table lists destinations in input order. Identical coordinates share a marker; Leaflet.markercluster 1.5.3 (also packaged locally) groups nearby markers and spiderfies at maximum zoom. Visible labels are filtered for collisions, prioritizing the selected marker. If the cluster plugin fails to load, individual markers and collision filtering remain available.
 
 Google Maps directions queries include destination names and addresses for named intermediate visits. Endpoint labels remain address-only to avoid ambiguous private labels. Google Place IDs use `provider_ids.google`; intermediate IDs are sent only when every intermediate visit has one, as required by Google Maps URLs. Google controls the final displayed name and location resolution. The embedded map remains authoritative for the calculated itinerary.
+
+## Native development (without the application container)
+
+The recommended full local stack is Docker Compose. To start just the Python
+application directly, use Python 3.11 and Node.js 22/npm. From the repository
+root, with the Python virtual environment active:
+
+```sh
+python -m pip install -r requirements.txt
+npm run provision-assets
+TOURGUIDE_CONFIG=data/config.yaml python -m uvicorn api:app --app-dir src
+```
+
+The provisioning command downloads the same pinned Leaflet, MarkerCluster,
+Swagger UI and ReDoc distributions as the Docker build into
+`src/web/vendor/` (generated and Git-ignored). Repeat it after changes to
+the asset versions. Once provisioned, Uvicorn serves them locally without
+Node.js or internet access at runtime. Docker Compose executes the same
+provisioning script during the application image build; no separate npm
+command is needed there.
+
+Native startup does not launch the routing, tile, geocoding or Overpass
+services. Configure provider URLs reachable from the host; Compose service
+names such as `http://tiles:80` are normally only resolvable inside the
+Compose network. Use Compose for the automatically initialized full stack.
+See [local-first deployment](docs/LOCAL_FIRST.md).
 
 ## Planning map
 

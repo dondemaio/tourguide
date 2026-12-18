@@ -1,0 +1,11 @@
+.git
+.venv
+**/__pycache__
+**/*.egg-info
+node_modules
+data
+cache
+docker/git-ignored
+.pytest_cache
+src/web/vendor
+src/web/.tourguide-vendor-*

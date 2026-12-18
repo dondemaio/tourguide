@@ -319,8 +319,8 @@ function drawCoordinates(message) {
     }
     if (!destinationMap) {
         destinationMap = L.map(mapNode);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            attribution: "&copy; OpenStreetMap contributors", maxZoom: 19
+        L.tileLayer(mapSettings.tile_url, {
+            attribution: "&copy; OpenStreetMap contributors", maxZoom: mapSettings.max_zoom
         }).addTo(destinationMap);
     }
     const position = [point.latitude, point.longitude];
@@ -445,7 +445,9 @@ function remove(record) {
     if (editing === record.id && !canDiscard()) return;
     run(async () => {await request("/api/destinations/"+encodeURIComponent(record.id),"DELETE"); notice("Deleted " + record.name); await refresh();});
 }
+let mapSettings = {tile_url:"/tiles/{z}/{x}/{y}.png",max_zoom:19};
 function initialize() {
+    request("/api/map-config").then(settings => {mapSettings = settings;}).catch(error => console.error("Map configuration unavailable", error));
     const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map","map-placeholder"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");

@@ -61,14 +61,14 @@ function coordinate(value) {
     const [lon, lat] = parts.map(Number);
     return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90 ? [lat, lon] : null;
 }
-function initializeMap() {
+function initializeMap(settings) {
     if (!window.L) {
         $("map-note").textContent = "Map library unavailable. The itinerary still works.";
         return;
     }
     map = L.map("map").setView([47, 8], 7);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    L.tileLayer(settings.tile_url, {
+        maxZoom: settings.max_zoom, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     layer = L.featureGroup().addTo(map);
     markers = L.markerClusterGroup ? L.markerClusterGroup({maxClusterRadius: 45, spiderfyOnMaxZoom: true, showCoverageOnHover: false}) : L.featureGroup();
@@ -859,9 +859,9 @@ $("show-catalog").onchange=()=>{
 $("fit-catalog").onclick=fitCatalog;
 $("clear-selection").onclick=()=>{if(busy)return;candidateSelection.clear();$("lasso-status").textContent="";updateCandidates();};
 $("add-selected").onclick=()=>{if(busy || !working)return;const ids=[...candidateSelection];candidateSelection.clear();if(!transferCandidates(ids)) updateCandidates();};
-initializeMap();
 $("calculate").addEventListener("click", calculate);
 (async () => {
+    initializeMap(await request("/api/map-config"));
     const zones = await request("/api/timezones");
     $("timezone").replaceChildren(...zones.map(zone=>new Option(zone,zone)));
     catalog = await request("/api/destinations");

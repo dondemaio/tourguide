@@ -8,6 +8,7 @@ import secrets
 import os
 from zoneinfo import available_timezones
 from pathlib import Path
+from requests import get as http_get
 from dataclasses import asdict
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -15,6 +16,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html, get_redoc_html
 from pydantic import BaseModel, ConfigDict, Field
 from requests.exceptions import RequestException
 
@@ -68,8 +70,14 @@ class ExportRequest(StrictModel):
 
 
 def create_app(application=None):
+    web = Path(__file__).parent / "web"
+    vendor = Path(os.getenv("TOURGUIDE_VENDOR_DIR", str(web / "vendor")))
+
     @asynccontextmanager
     async def lifespan(app):
+        if application is None and not vendor.is_dir():
+            logger.warning("Local web assets not found at %s. Run npm run provision-assets "
+                           "before using the web UI or API documentation.", vendor)
         app.state.application = application or Application.from_files(
             os.getenv("TOURGUIDE_CONFIG", "config.yaml"),
             os.getenv("TOURGUIDE_DESTINATIONS", "data/destinations.yaml"),
@@ -77,7 +85,7 @@ def create_app(application=None):
             os.getenv("TOURGUIDE_DATABASE"))
         yield
 
-    app = FastAPI(title="Tourguide", lifespan=lifespan)
+    app = FastAPI(title="Tourguide", lifespan=lifespan, docs_url=None, redoc_url=None)
     review_secret = secrets.token_bytes(32)
 
     def sign_candidate(candidate):
@@ -108,8 +116,31 @@ def create_app(application=None):
             return json.loads(base64.urlsafe_b64decode(encoded))
         except (ValueError, UnicodeError, TypeError) as exc:
             raise ValueError("Invalid or expired import review; review the file again") from exc
-    web = Path(__file__).parent / "web"
+    app.mount("/static/vendor", StaticFiles(directory=vendor, check_dir=False), name="vendor")
     app.mount("/static", StaticFiles(directory=web), name="static")
+
+    @app.get("/docs", include_in_schema=False)
+    def swagger_docs(request: Request):
+        root = request.scope.get("root_path", "").rstrip("/")
+        return get_swagger_ui_html(
+            openapi_url=root + app.openapi_url, title="Tourguide - Swagger UI",
+            swagger_js_url=root + "/static/vendor/swagger/swagger-ui-bundle.js",
+            swagger_css_url=root + "/static/vendor/swagger/swagger-ui.css",
+            swagger_favicon_url=root + "/static/favicon.svg",
+            oauth2_redirect_url=root + "/docs/oauth2-redirect",
+            swagger_ui_parameters={"validatorUrl": None})
+
+    @app.get("/docs/oauth2-redirect", include_in_schema=False)
+    def swagger_redirect():
+        return get_swagger_ui_oauth2_redirect_html()
+
+    @app.get("/redoc", include_in_schema=False)
+    def redoc_docs(request: Request):
+        root = request.scope.get("root_path", "").rstrip("/")
+        return get_redoc_html(
+            openapi_url=root + app.openapi_url, title="Tourguide - ReDoc",
+            redoc_js_url=root + "/static/vendor/redoc/redoc.standalone.js",
+            redoc_favicon_url=root + "/static/favicon.svg", with_google_fonts=False)
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -146,6 +177,35 @@ def create_app(application=None):
         # Provider exceptions can contain credentials or private addresses.
         logger.warning("Route provider or application operation failed: %s", type(exc).__name__)
         return JSONResponse(status_code=502, content={"detail": "Route provider or application operation failed"})
+
+    @app.get("/tiles/{z}/{x}/{y}.png")
+    def map_tile(request: Request, z: int, x: int, y: int):
+        if not 0 <= z <= 22 or not 0 <= x < 2**z or not 0 <= y < 2**z:
+            raise HTTPException(status_code=404, detail="Invalid tile coordinates")
+        settings = service(request).config.get("map", {})
+        upstream = settings.get("tile_upstream", "http://tiles:80/tile/{z}/{x}/{y}.png")
+        try:
+            with http_get(upstream.format(z=z, x=x, y=y), timeout=(3, 15),
+                          allow_redirects=False, stream=True) as result:
+                if result.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Tile unavailable")
+                if result.status_code != 200 or result.headers.get("Content-Type", "").split(";")[0] != "image/png":
+                    raise HTTPException(status_code=502, detail="Invalid tile provider response")
+                data = bytearray()
+                for chunk in result.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > 2_000_000:
+                        raise HTTPException(status_code=502, detail="Tile response too large")
+                return Response(content=bytes(data), media_type="image/png",
+                                headers={"Cache-Control": "public, max-age=86400"})
+        except RequestException as exc:
+            raise HTTPException(status_code=502, detail="Local tile service unavailable") from exc
+
+    @app.get("/api/map-config")
+    def map_config(request: Request):
+        settings = service(request).config.get("map", {})
+        return {"tile_url": settings.get("tile_url", "/tiles/{z}/{x}/{y}.png"),
+                "max_zoom": settings.get("max_zoom", 19)}
 
     @app.get("/api/timezones")
     def timezones():

@@ -9,15 +9,149 @@ services:
             - ../data/config.yaml:/app/config.yaml
             - ./git-ignored/cache:/app/cache
         depends_on:
-            - osrm
+            osrm:
+                condition: service_healthy
+            tiles:
+                condition: service_healthy
+            nominatim:
+                condition: service_healthy
+            overpass:
+                condition: service_healthy
         ports:
-            - "127.0.0.1:8000:8000"
+            - "8000:8000"
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
     osrm:
         build:
             context: ../
             dockerfile: docker/Dockerfile.osrm
         ports:
-            - "5000:5000"
+            - "127.0.0.1:5000:5000"
         volumes:
             - ./git-ignored/osrm:/data
+        healthcheck:
+            test: ["CMD-SHELL", "curl -fsS 'http://localhost:5000/nearest/v1/driving/${TOURGUIDE_OSRM_HEALTH_COORDINATES:-8.54,47.37}' >/dev/null"]
+            interval: 15s
+            timeout: 10s
+            retries: 20
         restart: unless-stopped
+        depends_on:
+            osrm-init:
+                condition: service_completed_successfully
+    osrm-init:
+        build:
+            context: ../
+            dockerfile: docker/Dockerfile.osrm
+        entrypoint: ["/bin/sh", "/init-osrm.sh"]
+        command: []
+        volumes:
+            - ../data/switzerland-latest.osm.pbf:/source/switzerland-latest.osm.pbf:ro
+            - ./git-ignored/osrm:/data
+    tiles:
+        image: overv/openstreetmap-tile-server:2.3.0
+        init: true
+        entrypoint: ["/bin/sh", "/start-tiles.sh"]
+        command: []
+        healthcheck:
+            test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/tile/${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png}"]
+            interval: 30s
+            timeout: 25s
+            retries: 20
+            start_period: 5m
+        depends_on:
+            tiles-init:
+                condition: service_completed_successfully
+        environment:
+            UPDATES: disabled
+            TOURGUIDE_TILE_HEALTH_PATH: ${TOURGUIDE_TILE_HEALTH_PATH:-7/66/44.png}
+        volumes:
+            - ./start-tiles.sh:/start-tiles.sh:ro
+            - ./pre-render-tiles.py:/pre-render-tiles.py:ro
+            - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
+            - ../data/config.yaml:/data/config.yaml:ro
+            - ./git-ignored/tiles/database:/data/database
+            - ./git-ignored/tiles/cache:/data/tiles
+    tiles-init:
+        image: overv/openstreetmap-tile-server:2.3.0
+        entrypoint: ["/bin/sh", "/init-tiles.sh"]
+        command: []
+        environment:
+            UPDATES: disabled
+        volumes:
+            - ./init-tiles.sh:/init-tiles.sh:ro
+            - ../data/switzerland-latest.osm.pbf:/data/region.osm.pbf:ro
+            - ./git-ignored/tiles/database:/data/database
+            - ./git-ignored/tiles/cache:/data/tiles
+    nominatim:
+        image: mediagis/nominatim:4.4
+        shm_size: 1gb
+        depends_on:
+            nominatim-source:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ["CMD-SHELL", "test -f /var/lib/postgresql/14/main/import-finished && curl -fsS 'http://localhost:8080/status?format=json' | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*0' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
+            interval: 30s
+            timeout: 10s
+            retries: 20
+            start_period: ${TOURGUIDE_IMPORT_GRACE_PERIOD:-48h}
+        environment:
+            PBF_PATH: /source/region.osm.pbf
+            REPLICATION_URL: ""
+            IMPORT_WIKIPEDIA: "false"
+            IMPORT_US_POSTCODES: "false"
+            IMPORT_GB_POSTCODES: "false"
+            IMPORT_TIGER_ADDRESSES: "false"
+            NOMINATIM_PASSWORD: local-nominatim
+        volumes:
+            - ./git-ignored/nominatim-state:/state
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/nominatim:/var/lib/postgresql/14/main
+    overpass:
+        image: wiktorn/overpass-api:v0.7.62.11
+        depends_on:
+            overpass-source:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ["CMD-SHELL", "test -f /db/init_done && curl -qfg --get --data-urlencode 'data=[out:json];node(1);out;' http://localhost/api/interpreter | grep -q '\"generator\"' && (test -f /state/source.sha256 || mv /state/pending.sha256 /state/source.sha256)"]
+            interval: 30s
+            timeout: 20s
+            retries: 20
+            start_period: ${TOURGUIDE_IMPORT_GRACE_PERIOD:-48h}
+        environment:
+            OVERPASS_MODE: init
+            OVERPASS_PLANET_URL: file:///source/region.osm.pbf
+            OVERPASS_DIFF_URL: ""
+            OVERPASS_PLANET_PREPROCESS: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+            OVERPASS_USE_AREAS: "false"
+            OVERPASS_STOP_AFTER_INIT: "false"
+        volumes:
+            - ./git-ignored/overpass-state:/state
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/overpass:/db
+
+    nominatim-source:
+        image: python:3.11-slim
+        entrypoint: ["/bin/sh", "/check-source.sh"]
+        command: []
+        volumes:
+            - ./check-source.sh:/check-source.sh:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/nominatim-state:/state
+            - ./git-ignored/nominatim:/database:ro
+        environment:
+            IMPORT_COMPLETE: /database/import-finished
+
+    overpass-source:
+        image: python:3.11-slim
+        entrypoint: ["/bin/sh", "/check-source.sh"]
+        command: []
+        volumes:
+            - ./check-source.sh:/check-source.sh:ro
+            - ../data/switzerland-latest.osm.pbf:/source/region.osm.pbf:ro
+            - ./git-ignored/overpass-state:/state
+            - ./git-ignored/overpass:/database:ro
+        environment:
+            IMPORT_COMPLETE: /database/init_done

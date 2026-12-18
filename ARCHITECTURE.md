@@ -13,7 +13,7 @@ Tourguide is a locally deployable Web application for discovering, maintaining, 
 
 ## Existing baseline and transition
 
-The existing Python application reads YAML configuration and waypoint definitions, expands opening hours into dated time windows, uses OR-Tools for optimization and provides interchangeable geocoding, travel cost and rendering backends. Docker supports local OSRM routing; `./download-osm.sh` downloads the Switzerland OSM extract. Correctness and integration coverage still need review.
+The existing Python application reads YAML configuration and waypoint definitions, expands opening hours into dated time windows, uses OR-Tools for optimization and provides interchangeable geocoding, travel cost and rendering backends. Docker provides local OSRM routing, tiles, Nominatim and Overpass from a shared extract; see [local-first infrastructure](docs/LOCAL_FIRST.md). `./download-osm.sh` downloads the Switzerland OSM extract. Correctness and integration coverage still need review.
 
 The route calculation CLI is retired. The Web UI and REST API cover its workflows; run.sh starts the local Web server. Infrastructure and administration scripts remain.
 

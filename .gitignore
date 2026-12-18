@@ -3,9 +3,12 @@
 .venv/
 data/*.pbf
 
-
 /cache/
-/docker/git-ignored/cache/
+/docker/git-ignored/
 
 /data/*.db
 /data/*.db-*
+
+/node_modules/
+/src/web/vendor/
+/src/web/.tourguide-vendor-*/
