@@ -59,6 +59,7 @@ def normalize_element(element):
     location = ", ".join(part for part in (street, city) if part) or f"{lon},{lat}"
     record = {
         "id": str(uuid4()), "name": name, "location": location, "draft": True,
+        "coordinates": {"latitude": lat, "longitude": lon, "location": location, "source": "OpenStreetMap"},
         "provider_ids": {"osm": f"{kind}/{key}"},
         "provenance": {"source": "OpenStreetMap", "osm_tags": tags},
     }
