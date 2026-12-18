@@ -35,9 +35,11 @@ Reliable solver behavior, reusable destinations, structured results and callable
 | #20 (proposed) | Saved destination markers on planning map and individual selection |
 | #21 (merged) | Freehand polygon selection and candidate management |
 | Deferred | Geographic buffer and nearby destination suggestions (optional future enhancement) |
-| #23 (proposed) | Destination import/export Web UI, shared duplicate checks and import review; persistent candidate inbox deferred |
-| #24+ | Destination discovery interface and first backend, geographic discovery UI and shared import workflow |
-| Later | Website enrichment, field-level change review, advanced planning, additional providers and collaboration |
+| #22 (merged) | Destination import/export Web UI, shared duplicate checks and import review; persistent candidate inbox deferred |
+| #23 (merged) | Local Overpass destination discovery, geographic discovery UI and shared import workflow |
+| #24 (merged) | Local-first infrastructure, automatically provisioned persistent services and offline operation |
+| #25 (proposed) | Explicit review-only website enrichment from structured metadata: address and per-weekday opening hours, source evidence, selective application to the destination editor |
+| Later | Website verification and broader enrichment, advanced planning, additional providers and collaboration |
 
 ## Product milestones
 
@@ -89,6 +91,23 @@ Later extensions: multiple areas, additive/subtractive selection, editable polyg
 ## Discovery ingestion design
 
 Use a provider-independent normalized candidate review workflow shared with file imports. The initial backend uses local Overpass viewport and drawn polygon searches, an explicit search button, category aliases and separate discovery markers. Search results retain provider identity, raw hours and provenance, and selected results use the shared duplicate-aware import workflow without overwriting catalog records. Missing or unverified hours remain drafts until explicitly reviewed and accepted. User testing found insufficient shop coverage and stale business metadata for real-world shop discovery, despite satisfactory address and street lookup. Keep the local provider as an optional source of candidates; use external discovery tools and the manual/YAML catalog workflows when coverage is inadequate. Before investing in additional providers, assess coverage, recency, accuracy and offline/privacy trade-offs against representative known businesses. Future enrichment and configurable category mappings remain optional.
+
+## Website enrichment
+
+Start with an explicit per-destination request against the supplied website.
+The initial increment extracts supported JSON-LD business address/weekly
+opening hours, presents only differences, and retains source URL, retrieval
+timestamp and accepted field evidence. Review changes before saving and preserve
+all existing exception schedules and draft status. No background requests,
+automatic catalog overwrites, mandatory cloud APIs, or hosted AI extraction.
+Validate and pin public network addresses, respect basic robots policies, bound
+retrieval and distrust the returned content.
+
+Evaluate this increment against representative known shop websites before
+investing in linked-page retrieval, complex HTML/PDF extraction, periodic
+verification or AI-assisted extraction. Lack of usable metadata and website
+access failures are normal outcomes, not evidence of closure or always-open
+business hours.
 
 ## Future scheduling preferences
 

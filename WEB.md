@@ -92,3 +92,36 @@ seasonal schedules, solar times, overriding rules and other unsupported syntax
 are kept as raw metadata, not guessed. Records without supported hours remain
 drafts. Review and complete drafts on the Destinations page before using them
 for planning.
+
+
+## Website enrichment (initial increment)
+
+Open or create a destination, enter its name and public HTTP(S) website URL,
+then click **Retrieve information** under Website information. This explicitly
+contacts the entered website (and safely checked redirects and robots.txt);
+nothing is fetched when opening a destination or starting the application.
+
+The initial implementation looks for named Schema.org business entities in
+JSON-LD on the entered page. Supply the exact shop or branch page rather than
+a chain homepage when possible. It proposes a complete street/locality address
+and individual weekly opening-hour changes where supported. It does not replace
+the destination name, website, tags, draft status or date/recurring exceptions.
+Unsupported, conflicting or missing hours do not imply that the shop is closed.
+An unavailable website never confirms business closure.
+
+Review the source URL, retrieved business name, timestamp, warnings, and source
+metadata. Select only the changes you trust, then choose **Apply selected to
+editor**. Suggestions start unchecked. Applying updates the unsaved editor;
+normal Save, duplicate checks, opening-hours validation and coordinate
+invalidation still apply. Cancel discards the changes. If you change the
+destination name, website, address or weekly schedule before applying, repeat
+the review. Accepted source evidence and the accepted value are stored under
+`provenance.website_enrichment` on save, even if the user later edits that value.
+
+This first increment deliberately does not crawl linked pages, execute website
+JavaScript, parse arbitrary prose/PDFs, automatically update the catalog, or
+use a hosted AI service. Some sites provide no usable JSON-LD, require cookies
+or JavaScript, deny automated retrieval, or publish obsolete information.
+Only supported weekly schedules are proposed; seasonal, holiday and ambiguous
+rules require manual review. A recent retrieval timestamp is not proof that
+the website's own information is current.

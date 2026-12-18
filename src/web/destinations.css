@@ -56,3 +56,15 @@ nav a[aria-current=page]{font-weight:bold} label{display:block;margin:8px 0} inp
 @media(max-height:450px){.catalog-toolbar {position:static;}}
 
 #import-results {max-height:55vh;overflow:auto;} #import-results article {border-bottom:1px solid #dce4e6;padding:10px 0;overflow-wrap:anywhere;} #import-results pre {white-space:pre-wrap;overflow-wrap:anywhere;} #exchange-view {max-width:1200px;margin:auto;}
+
+/* Website suggestions stay within the editor and share its table controls. */
+#enrichment-review { margin-top: .75rem; min-width: 0; }
+#enrichment-warnings:empty { display: none; }
+#enrichment-warnings { padding-left: 1.25rem; }
+#enrichment-table { width: 100%; }
+#enrichment-table td { vertical-align: top; overflow-wrap: anywhere; }
+#enrichment-table td:first-child, #enrichment-table th:first-child { width: 1%; }
+#enrichment-table input[type=checkbox] { width: auto; }
+#enrichment-table details { margin-top: .35rem; }
+#enrichment-table pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9rem; overflow: auto; }
+#enrichment-source a { overflow-wrap: anywhere; }

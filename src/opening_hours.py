@@ -113,3 +113,60 @@ def _check_overlaps(intervals):
     if any(left[1] > right[0] for left, right in zip(ordered, ordered[1:])):
         raise ValueError("Overlapping opening-hours intervals")
 
+
+def parse_weekly_hours(value, include_closed=False):
+    """Convert a conservative weekly subset; never guess unsupported OSM rules."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    days = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+    names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    if value == "24/7":
+        return [{"days": list(names), "times": ["00:00-24:00"]}]
+    day = r"(?:Mo|Tu|We|Th|Fr|Sa|Su)"
+    span = day + rf"(?:\s*-\s*{day})?"
+    day_list = span + rf"(?:\s*,\s*{span})*"
+    schedule = [[] for _ in days]
+    used = set()
+    explicitly_closed = set()
+    for rule in value.split(";"):
+        match = re.fullmatch(rf"\s*(?:({day_list})\s+)?(off|closed|[0-9:, -]+)\s*", rule)
+        if not match:
+            return None
+        selected = set(range(7)) if match[1] is None else set()
+        if match[1] is not None:
+            for part in re.split(r"\s*,\s*", match[1]):
+                ends = re.split(r"\s*-\s*", part)
+                first, last = days.index(ends[0]), days.index(ends[-1])
+                selected.update((first + i) % 7 for i in range((last-first) % 7 + 1))
+        # Reject overriding rules instead of guessing rule precedence.
+        if selected & used:
+            return None
+        used.update(selected)
+        if match[2] in ("off", "closed"):
+            explicitly_closed.update(selected)
+            continue
+        for interval in match[2].split(","):
+            m = re.fullmatch(r"\s*(\d{2}):(\d{2})\s*-\s*(\d{2}):(\d{2})\s*", interval)
+            if not m:
+                return None
+            h, minute, end_h, end_m = map(int, m.groups())
+            if h > 23 or minute > 59 or end_h > 24 or end_m > 59 or (end_h == 24 and end_m):
+                return None
+            start, end = h*60+minute, end_h*60+end_m
+            if start == end:
+                return None
+            for index in selected:
+                schedule[index].append(f"{h:02}:{minute:02}-{end_h:02}:{end_m:02}" if end > start else f"{h:02}:{minute:02}-24:00")
+                if end < start and end:
+                    schedule[(index+1) % 7].append(f"00:00-{end_h:02}:{end_m:02}")
+    if any(schedule[index] for index in explicitly_closed):
+        return None
+    result = [{"days": [names[i]], "times": sorted(times)} for i, times in enumerate(schedule) if times or (include_closed and i in explicitly_closed)]
+    try:
+        # Shared validation checks every recurring weekday for overlap.
+        opening_hours_to_time_windows(result, date(2026, 1, 1))
+    except ValueError:
+        return None
+    return result or None
+

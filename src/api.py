@@ -11,7 +11,7 @@ from pathlib import Path
 from requests import get as http_get
 from dataclasses import asdict
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
@@ -24,6 +24,8 @@ from application import Application
 from destination_exchange import ImportCandidate, review_records
 from discovery import ENDPOINT, MAX_RESULTS, discover
 from solver import NoRouteFoundError
+from website_enrichment import review_website
+from website_fetch import WebsiteUnavailable
 
 
 logger = logging.getLogger(__name__)
@@ -41,6 +43,18 @@ class SavedPlanRequest(StrictModel):
 
 class CoordinatePreviewRequest(StrictModel):
     location: str = Field(min_length=1, max_length=4096)
+
+
+class EnrichmentWeeklyHours(StrictModel):
+    days: list[Annotated[str, Field(max_length=16)]] = Field(min_length=1, max_length=7)
+    times: list[Annotated[str, Field(max_length=16)]] = Field(max_length=100)
+
+
+class EnrichmentRequest(StrictModel):
+    name: str = Field(min_length=1, max_length=512)
+    website: str = Field(min_length=1, max_length=2048)
+    location: str = Field(default="", max_length=4096)
+    opening_hours: list[EnrichmentWeeklyHours] = Field(default_factory=list, max_length=14)
 
 
 class CoordinateMaintenanceRequest(StrictModel):
@@ -277,6 +291,15 @@ def create_app(application=None):
         normalized = replacement_record(previous, record) if previous is not None else validate_destination(record)
         validate_completeness(normalized)
         return duplicate_matches(normalized, records)
+
+    @app.post("/api/destinations/preview-enrichment")
+    def preview_enrichment(body: EnrichmentRequest):
+        """Retrieve review-only suggestions; no catalog read or write is needed."""
+        try:
+            return review_website(body.name, body.website, body.location,
+                                  [rule.model_dump() for rule in body.opening_hours])
+        except WebsiteUnavailable as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @app.post("/api/destinations/preview-coordinates")
     def preview_coordinates(body: CoordinatePreviewRequest, request: Request):
