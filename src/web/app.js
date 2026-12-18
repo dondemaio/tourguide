@@ -248,8 +248,11 @@ function renderCandidates() {
     $("candidate-count").textContent=rows.length?rows.length+" selected destinations":"Select destinations on the map or draw a lasso.";
 }
 function destinationPoint(record) {
+    return record.draft ? null : discoveryPoint(record);
+}
+function discoveryPoint(record) {
     const c = record.coordinates;
-    if (record.draft || !record.location || !c || c.location !== record.location) return null;
+    if (!record.location || !c || c.location !== record.location) return null;
     if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude) || Math.abs(c.latitude)>90 || Math.abs(c.longitude)>180) return null;
     return [c.latitude,c.longitude];
 }
@@ -893,7 +896,7 @@ function initializeDiscovery() {
         discoveryLayer.clearLayers();
         $("discovery-results").replaceChildren();
         for(const [key,candidate] of discoveries) {
-            const record=candidate.record, point=destinationPoint(record);
+            const record=candidate.record, point=discoveryPoint(record);
             if(!point) continue;
             const row=element("div","");
             const label=element("label","");
