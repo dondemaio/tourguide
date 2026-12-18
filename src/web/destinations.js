@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 let records = [], editing = null, busy = false, dirty = false, loaded = false;
 let editorId = null, scheduleEdited = false;
+let enrichmentReview = null;
 let coordinatePreview = null, coordinateEdited = false, destinationMap = null, destinationMarker = null;
 let catalogScroll = 0, returnRecord = null;
 const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -343,6 +344,126 @@ async function resolveAddress() {
         }
     });
 }
+function clearEnrichment(message = "Use the entered website to review address and opening-hours suggestions. Nothing is saved until you save the destination.") {
+    enrichmentReview = null;
+    $("enrichment-review").hidden = true;
+    $("enrichment-results").replaceChildren();
+    $("enrichment-source").replaceChildren();
+    $("enrichment-warnings").replaceChildren();
+    $("enrichment-apply").disabled = true;
+    $("enrichment-status").textContent = message;
+}
+function enrichmentSnapshot() {
+    const hours = collectHours();
+    if (!hours.valid) throw new Error("Correct the opening-hours errors before retrieving website information.");
+    const name = $("name").value.trim(), website = $("website").value.trim();
+    if (!name) throw new Error("Enter the destination name first.");
+    if (!websiteUrl(website)) throw new Error("Enter an absolute HTTP or HTTPS website URL first.");
+    return {
+        id: editorId,
+        body: {name, website, location:$("location").value.trim(),
+            opening_hours:hours.rules.filter(rule=>!rule.date && !rule.week_of_month)}
+    };
+}
+function enrichmentLabel(proposal) {
+    if (proposal.field === "location") return "Address";
+    return "Opening hours — " + normalizeDay(proposal.day);
+}
+function enrichmentValue(value) {
+    return Array.isArray(value) ? (value.join(", ") || "No intervals") : (value || "Not specified");
+}
+function renderEnrichment(report, snapshot) {
+    enrichmentReview = {report, snapshot:JSON.stringify(snapshot), selected:new Set()};
+    const source = $("enrichment-source");
+    const link = el("a", report.source_url);
+    const url = websiteUrl(report.source_url);
+    if (url) { link.href=url;link.target="_blank";link.rel="noopener noreferrer"; }
+    source.replaceChildren(el("p", "Website entity: " + (report.entity_name || "Not identified")),
+        link, el("p", "Retrieved: " + new Date(report.retrieved_at).toLocaleString()));
+    $("enrichment-warnings").replaceChildren(...report.warnings.map(message=>el("li",message)));
+    $("enrichment-results").replaceChildren();
+    const sync = () => { $("enrichment-apply").disabled = !enrichmentReview?.selected.size; };
+    for (const [index, proposal] of report.proposals.entries()) {
+        const row=el("tr"), acceptance=el("td"), proposed=el("td",enrichmentValue(proposal.proposed));
+        acceptance.append(checkbox(false, "Accept " + enrichmentLabel(proposal), checked=>{
+            if (checked) enrichmentReview.selected.add(index); else enrichmentReview.selected.delete(index);
+            sync();
+        }));
+        const evidence=el("details");evidence.append(el("summary","Source metadata"),el("pre",proposal.evidence));proposed.append(evidence);
+        row.append(acceptance,el("td",enrichmentLabel(proposal)),el("td",enrichmentValue(proposal.current)),proposed);
+        $("enrichment-results").append(row);
+    }
+    $("enrichment-table").hidden = !report.proposals.length;
+    $("enrichment-review").hidden = false;
+    $("enrichment-status").textContent = report.proposals.length
+        ? report.proposals.length + " proposed changes. Review the source, then select the changes to apply."
+        : "No supported changes proposed. Check the source and warnings; this does not confirm current information.";
+    sync();
+}
+async function retrieveEnrichment() {
+    if (busy) return;
+    let snapshot;
+    try { snapshot=enrichmentSnapshot(); }
+    catch (error) { clearEnrichment(error.message);return; }
+    clearEnrichment("Retrieving website information…");
+    await run(async()=>{
+        try {
+            const report=await request("/api/destinations/preview-enrichment","POST",snapshot.body);
+            if (JSON.stringify(enrichmentSnapshot()) !== JSON.stringify(snapshot)) {
+                clearEnrichment("Destination changed. Retrieve information again.");return;
+            }
+            renderEnrichment(report,snapshot);
+        } catch (error) {
+            clearEnrichment("Retrieval failed: " + error.message + ". No destination fields changed.");
+        }
+    });
+}
+function applyEnrichment() {
+    if (busy || !enrichmentReview?.selected.size) return;
+    const {report, snapshot, selected}=enrichmentReview;
+    try {
+        if (JSON.stringify(enrichmentSnapshot()) !== snapshot) {
+            clearEnrichment("Destination changed. Retrieve information again.");return;
+        }
+        // Prepare and validate the provenance before changing the form.
+        const provenance = $("provenance").value.trim() ? JSON.parse($("provenance").value) : {};
+        if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) throw new Error("Provenance must be a JSON object.");
+        const previous = provenance.website_enrichment;
+        if (previous !== undefined && (!previous || typeof previous !== "object" || Array.isArray(previous))) {
+            throw new Error("Existing website_enrichment provenance must be an object.");
+        }
+        const fields={...previous}, updates=[];
+        for (const index of selected) {
+            const proposal=report.proposals[index];
+            let row=null, key=proposal.field;
+            if (proposal.field === "opening_hours") {
+                row=[...$("hours").children].find(r=>r.dataset.day===normalizeDay(proposal.day));
+                if (!row) throw new Error("Invalid weekday proposal.");
+                key += "." + proposal.day;
+            } else if (proposal.field !== "location") throw new Error("Unsupported proposed field.");
+            fields[key]={source_url:report.source_url,retrieved_at:report.retrieved_at,entity_name:report.entity_name,
+                value:proposal.proposed,evidence:proposal.evidence};
+            updates.push({proposal,row});
+        }
+        provenance.website_enrichment=fields;
+        const serialized=JSON.stringify(provenance,null,2);
+        for (const {proposal,row} of updates) {
+            if (row) {
+                setSlots(row,proposal.proposed);
+                scheduleEdited=true;
+            } else {
+                $("location").value=proposal.proposed;
+                coordinatePreview=null;coordinateEdited=false;
+                drawCoordinates();
+            }
+        }
+        $("provenance").value=serialized;
+        dirty=true;validateForm();
+        clearEnrichment(updates.length + " suggestions applied to the editor. Save to persist; draft status is unchanged.");
+    } catch (error) {
+        $("enrichment-status").textContent=error.message;
+    }
+}
 function openEditor(record = null) {
     if (busy || !canDiscard()) return;
     fill(record); $("editor-error").textContent = "";
@@ -358,6 +479,7 @@ function closeEditor() {
     showCatalog();
 }
 function showCatalog() {
+    clearEnrichment();
     dirty = false; editing = null; $("editor-error").textContent = "";
     $("editor-view").hidden = true; $("catalog-view").hidden = false;
     requestAnimationFrame(() => {
@@ -368,6 +490,7 @@ function showCatalog() {
     });
 }
 function fill(record = null) {
+    clearEnrichment();
     editing = record ? record.id : null;
     $("editor-title").textContent = record ? "Edit destination: " + record.name : "New destination";
     editorId = record?.id || newId();
@@ -448,7 +571,7 @@ function remove(record) {
 let mapSettings = {tile_url:"/tiles/{z}/{x}/{y}.png",max_zoom:19};
 function initialize() {
     request("/api/map-config").then(settings => {mapSettings = settings;}).catch(error => console.error("Map configuration unavailable", error));
-    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map","map-placeholder"];
+    const required = ["notice","search","new","reload","close","cancel","catalog-view","editor-view","advanced","editor","add-recurring","add-date","recurring","dates","draft","notes","status-filter","hours-error","records","count","name-error","name-matches","save","editor-error","editor-title","name","location","website","tags","provider-ids","provenance","hours","latitude","longitude","resolve","coordinate-status","matched-address","destination-map","map-placeholder","enrichment-panel","enrichment-retrieve","enrichment-status","enrichment-review","enrichment-source","enrichment-warnings","enrichment-table","enrichment-results","enrichment-apply","enrichment-dismiss"];
     const missing = required.filter(id => !$(id));
     if (missing.length) throw new Error("Missing page elements: " + missing.join(", ") + ". Reload the page to update its assets.");
     $("search").addEventListener("input",drawRecords); $("status-filter").addEventListener("change",drawRecords);
@@ -458,13 +581,16 @@ function initialize() {
     document.addEventListener("keydown",event=>{if(event.key === "Escape" && !$("editor-view").hidden){event.preventDefault();closeEditor();}});
     $("name").addEventListener("input",validateName);
     $("resolve").addEventListener("click",resolveAddress);
+    $("enrichment-retrieve").addEventListener("click",retrieveEnrichment);
+    $("enrichment-apply").addEventListener("click",applyEnrichment);
+    $("enrichment-dismiss").addEventListener("click",()=>clearEnrichment("Review dismissed. No destination fields changed."));
     $("location").addEventListener("input",()=>{
         if (!coordinatesForLocation(coordinatePreview, $("location").value.trim())) {
             coordinatePreview = null; coordinateEdited = false; drawCoordinates();
         }
     });
-    $("editor").addEventListener("input",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
-    $("editor").addEventListener("change",event=>{dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
+    $("editor").addEventListener("input",event=>{if(event.target.closest("#enrichment-panel"))return;dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
+    $("editor").addEventListener("change",event=>{if(event.target.closest("#enrichment-panel"))return;dirty=true;if(event.target.closest(".slots, .exception-day, .exception-week, .exception-date")) scheduleEdited=true;validateForm();});
     for(const [id,kind,target] of [["add-recurring","recurring","recurring"],["add-date","date","dates"]]) $(id).addEventListener("click",()=>{$(target).append(scheduleRow(kind));dirty=true;scheduleEdited=true;validateForm();});
     $("editor").addEventListener("submit",event=>{event.preventDefault();if (!validateName()) return;run(async()=>{
         $("editor-error").textContent = "";

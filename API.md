@@ -28,6 +28,7 @@ The default image contains its source. The development override mounts src and e
 | GET | /api/destinations | List destinations |
 | GET | /api/destinations/{key} | Retrieve destination |
 | POST | /api/destinations | Create destination |
+| POST | /api/destinations/preview-enrichment | Read-only website address and weekday proposals |
 | PUT | /api/destinations/{key} | Replace destination (ID unchanged) |
 | DELETE | /api/destinations/{key} | Delete destination |
 | POST | /api/discovery/search | Search OSM within a viewport or polygon and review candidates |
@@ -119,3 +120,42 @@ Duplicates are never overwritten. By default, discoveries are drafts, even when
 OSM hours can be converted; explicitly setting `use_opening_hours` to true accepts
 supported schedules for planning while leaving missing or unsupported schedules
 as drafts. The original hours and tags remain recorded.
+
+
+## Website enrichment preview
+
+`POST /api/destinations/preview-enrichment` accepts the unsaved editor values:
+
+```json
+{
+  "name": "Example Bakery",
+  "website": "https://example.org/shop",
+  "location": "Old address",
+  "opening_hours": [{"days":["Mon"],"times":["09:00-18:00"]}]
+}
+```
+
+Only ordinary weekly rules are accepted in this request; date and week-of-month
+exceptions remain in the editor and are not modified. The response contains
+`source_url` (final validated page URL), `retrieved_at` (UTC timestamp),
+`entity_name`, `warnings` and `proposals`. Each proposal contains `field`
+(`location` or `opening_hours`), `current`, `proposed` and bounded
+`evidence` text. Hours proposals additionally contain a weekday code (`mon`
+through `sun`); their current/proposed values are arrays of intervals.
+
+The preview operates without catalog access or writes. The browser applies only
+explicitly selected proposals to its unsaved editor and persists using the
+existing validated destination CRUD endpoints. Invalid request data or forbidden
+network targets return 422; unavailable websites or policy/download failures
+return 502. Neither error implies closure. A successful empty proposal list
+does not imply that current catalog values have been verified.
+
+The server allows HTTP(S) on standard ports only, with no URL credentials,
+private/non-public destinations, proxy use, cookies or JavaScript. DNS results
+are checked and connections pinned to public IPs, with TLS hostname verification
+and redirects rechecked. A basic robots.txt policy check is performed for each
+page origin, and denied/unavailable policy stops retrieval (404/410 means no
+robots policy). Retrieval is bounded by timeouts, a 2 MiB HTML cap, a 64 KiB
+robots.txt cap, and at most three redirects per document. The configured local
+routing, geocoding, tile and discovery providers are not used for this operation.
+An explicit website preview requires outbound internet availability.

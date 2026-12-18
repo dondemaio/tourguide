@@ -295,3 +295,48 @@ def test_discovery_country_scale_partial_results_are_reviewable(client, monkeypa
     first = candidates[0]
     assert first["review_signature"] and first["status"] == "new"
     assert client.post("/api/discovery/import", json={"candidates":[first]}).json()[0]["status"] == "added"
+
+
+def test_website_enrichment_preview_is_read_only(client, monkeypatch):
+    import json
+    record={"id":"bakery","name":"Example Bakery","website":"https://shop.example/","draft":True,
+            "location":"Old address","opening_hours":[{"days":["Mon"],"times":["09:00-18:00"]}]}
+    client.app.state.application.repository.add(record)
+    metadata={"@type":"Bakery","name":"Example Bakery","address":{"streetAddress":"Main 12","addressLocality":"Winterthur"},
+              "openingHours":"Mo 08:00-18:00"}
+    fetch=Mock(return_value=("https://shop.example/contact",'<script type="application/ld+json">'+json.dumps(metadata)+'</script>'))
+    monkeypatch.setattr("website_enrichment.fetch_html",fetch)
+    payload={key:record[key] for key in ("name","website","location","opening_hours")}
+    response=client.post("/api/destinations/preview-enrichment",json=payload)
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert result["source_url"]=="https://shop.example/contact"
+    assert [p["field"] for p in result["proposals"]]==["location","opening_hours"]
+    assert result["proposals"][0]["proposed"]=="Main 12, Winterthur"
+    assert result["proposals"][1]["day"]=="mon"
+    assert client.get("/api/destinations").json()==[record]
+    fetch.assert_called_once_with(record["website"])
+
+
+def test_website_enrichment_rejects_invalid_input_before_network(client, monkeypatch):
+    fetch=Mock()
+    monkeypatch.setattr("website_enrichment.fetch_html",fetch)
+    base={"name":"Example Bakery","website":"https://shop.example/"}
+    for changes in ({"name":" "},{"opening_hours":[{"days":["Mon"],"times":["18:00-08:00"]}]},
+                    {"opening_hours":[{"date":"2026-12-25","times":[]}]},{"unexpected":"field"}):
+        response=client.post("/api/destinations/preview-enrichment",json={**base,**changes})
+        assert response.status_code==422,response.text
+    fetch.assert_not_called()
+    assert client.get("/api/destinations").json()==[]
+
+
+def test_website_enrichment_failures_are_explicit_and_do_not_mutate(client, monkeypatch):
+    from website_fetch import UnsafeWebsiteURL, WebsiteUnavailable
+    for exception, status in ((UnsafeWebsiteURL("Private network target"),422),
+                              (WebsiteUnavailable("Website returned HTTP 404; business status is unknown"),502)):
+        fetch=Mock(side_effect=exception)
+        monkeypatch.setattr("website_enrichment.fetch_html",fetch)
+        response=client.post("/api/destinations/preview-enrichment",json={"name":"Example Bakery","website":"https://shop.example/"})
+        assert response.status_code==status,response.text
+        assert response.json()["detail"]==str(exception)
+    assert client.get("/api/destinations").json()==[]
