@@ -118,3 +118,13 @@ button:disabled { opacity: .5; cursor: default; }
 .map-controls input[type=search], .map-controls select {max-width:100%;min-width:0;}
 .map-controls label {max-width:100%;min-width:0;}
 @media(max-width: 360px) { :root {--header-height:76px;} header nav {text-align:right;max-width:55%;} }
+
+.discovery-review { margin-top: .75rem; }
+#discovery-results { max-height: 20rem; overflow-y: auto; }
+.discovery-row { padding: .35rem .5rem; border-bottom: 1px solid #ccc; }
+.discovery-row-header { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.discovery-row-header span { margin-left: auto; font-size: .85rem; }
+.discovery-row details { margin-left: 1.5rem; overflow-wrap: anywhere; }
+.discovery-row details p { margin: .25rem 0; }
+.discovery-name { text-align: left; }
+.discovery-review > label { display: block; margin: .75rem 0; }

@@ -211,3 +211,68 @@ def test_api_documentation_uses_local_assets(client):
         assert "https://fonts.googleapis.com" not in document.text
         assert "/static/favicon.svg" in document.text
     assert client.get("/openapi.json").status_code == 200
+
+
+def _discovery_search(client, monkeypatch, id=1, hours="24/7"):
+    from discovery import normalize_element, ENDPOINT
+    record = normalize_element({"type":"node", "id":id, "lat":47.42, "lon":8.62+id/1000,
+                                "tags":{"name":f"Bakery {id}", "shop":"bakery", "opening_hours":hours}})
+    mocked = Mock(return_value=[record])
+    monkeypatch.setattr("api.discover", mocked)
+    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[47.4,8.6,47.5,8.7]})
+    assert response.status_code == 200, response.text
+    mocked.assert_called_once_with("bakery", [47.4,8.6,47.5,8.7], None,
+                                   endpoint=client.app.state.application.config.get("discovery", {}).get("endpoint", ENDPOINT))
+    return response.json()[0]
+
+
+def test_discovery_batch_import_across_searches(client, monkeypatch):
+    first = _discovery_search(client, monkeypatch)
+    second = _discovery_search(client, monkeypatch, 2, "PH off")
+    assert first["index"] == second["index"] == 0
+    assert first["record"]["draft"] is True
+    assert client.get("/api/destinations").json() == []
+    response = client.post("/api/discovery/import", json={"candidates":[first, second], "use_opening_hours":True})
+    assert response.status_code == 200, response.text
+    assert [item["status"] for item in response.json()] == ["added","added"]
+    assert [item["index"] for item in response.json()] == [0,1]
+    records = {item["provider_ids"]["osm"]:item for item in client.get("/api/destinations").json()}
+    assert records["node/1"]["draft"] is False
+    assert records["node/1"]["provenance"]["opening_hours_accepted"] is True
+    assert records["node/2"]["draft"] is True
+    assert _discovery_search(client, monkeypatch)["status"] == "conflict"
+    # Replaying the original signed candidates may not overwrite anything.
+    response = client.post("/api/discovery/import", json={"candidates":[first,second]})
+    assert [item["status"] for item in response.json()] == ["rejected","rejected"]
+    assert len(client.get("/api/destinations").json()) == 2
+
+
+def test_discovery_import_defaults_to_draft(client, monkeypatch):
+    client.app.state.application.config["discovery"] = {"endpoint":"http://custom-overpass/api/interpreter"}
+    candidate = _discovery_search(client, monkeypatch)
+    response = client.post("/api/discovery/import", json={"candidates":[candidate]})
+    assert response.json()[0]["status"] == "added"
+    assert client.get("/api/destinations").json()[0]["draft"] is True
+
+
+def test_discovery_import_rejects_tampering_and_wrong_review_type(client, monkeypatch):
+    candidate = _discovery_search(client, monkeypatch)
+    assert client.post("/api/discovery/import", json={"candidates":[candidate,candidate]}).status_code == 422
+    assert client.post("/api/import/commit", json={"candidates":[candidate],"selected_indices":[0]}).status_code == 422
+    candidate["record"]["draft"] = False
+    assert client.post("/api/discovery/import", json={"candidates":[candidate]}).status_code == 422
+    file_candidate = client.post("/api/import/review", json={"format":"yaml","content":"- {name: Bakery, draft: true}"}).json()[0]
+    assert client.post("/api/discovery/import", json={"candidates":[file_candidate]}).status_code == 422
+    assert client.get("/api/destinations").json() == []
+
+
+def test_discovery_invalid_area_and_provider_failure(client, monkeypatch):
+    from requests.exceptions import Timeout
+    from discovery import discover
+    monkeypatch.setattr("api.discover", discover)
+    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[0,0,20,20]})
+    assert response.status_code == 422
+    monkeypatch.setattr("discovery.requests.post", Mock(side_effect=Timeout("private upstream information")))
+    response = client.post("/api/discovery/search", json={"query":"bakery","bounds":[47.4,8.6,47.5,8.7]})
+    assert response.status_code == 502
+    assert "private upstream information" not in response.text

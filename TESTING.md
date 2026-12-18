@@ -22,7 +22,7 @@ node --check src/web/destinations.js
 node --test tests/*.test.cjs
 ```
 
-CI runs these checks alongside pytest. The tests evaluate actual editor functions with a minimal DOM stub; they do not replace browser integration or visual testing.
+CI runs these checks alongside pytest. The tests evaluate actual editor and discovery functions with a minimal DOM stub, including search accumulation, marker selection, polygon submissions and batch imports; they do not replace browser integration or visual testing.
 
 ## Native Uvicorn web asset integration
 
@@ -44,4 +44,4 @@ infrastructure probe.
 
 ## Infrastructure integration
 
-The infrastructure-smoke job runs the startup helper with a small real OSM extract, an existing seeded SQLite database and local configuration. It verifies the application, map assets and tiles, local geocoding, routing and Overpass, then recreates the containers on an internal network and tests changed-extract rejection. The job requires Docker and external access during initial provisioning. It is destructive only in its disposable CI checkout; do not run the smoke script against your own application data. See [local-first deployment](docs/LOCAL_FIRST.md).
+The infrastructure-smoke job runs the startup helper with a small real OSM extract, an existing seeded SQLite database and local configuration. It verifies the application, map assets and tiles, local geocoding, routing, Overpass and discovery search/import, then recreates the containers on an internal network and tests changed-extract rejection. The job requires Docker and external access during initial provisioning. It is destructive only in its disposable CI checkout; do not run the smoke script against your own application data. See [local-first deployment](docs/LOCAL_FIRST.md).

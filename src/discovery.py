@@ -1,75 +1,165 @@
-"""OpenStreetMap discovery; independent of route calculation."""
+"""Bounded OpenStreetMap discovery; independent of route calculation."""
+from datetime import date
 import logging
 import math
 import re
 from uuid import uuid4
 
 import requests
-from opening_hours import opening_hours_to_time_windows
-from datetime import date
 
-ALIASES = {
-    "bakery": ("bakery", "bäckerei", "boulangerie", "panetteria"),
-    "farm": ("farm shop", "hofladen", "vente à la ferme", "spaccio agricolo"),
-    "butcher": ("butcher", "metzgerei", "boucherie", "macelleria"),
-    "cheese": ("cheese", "cheese shop", "käserei", "fromagerie", "formaggeria"),
-    "supermarket": ("supermarket", "supermarkt", "supermarché", "supermercato"),
-}
-ENDPOINT = "https://overpass-api.de/api/interpreter"
+from opening_hours import opening_hours_to_time_windows
+
+
+ENDPOINT = "http://overpass/api/interpreter"
+MAX_RESULTS = 500
+MAX_SPAN = 1
 logger = logging.getLogger(__name__)
+
+# Exact category aliases supplement literal name/brand/operator searches.
+ALIASES = {
+    ("shop", "bakery"): ("bakery", "bäckerei", "boulangerie", "panetteria"),
+    ("shop", "farm"): ("farm", "farm shop", "hofladen", "vente à la ferme", "spaccio agricolo"),
+    ("shop", "butcher"): ("butcher", "metzgerei", "boucherie", "macelleria"),
+    ("shop", "cheese"): ("cheese", "cheese shop", "käserei", "fromagerie", "formaggeria"),
+    ("shop", "supermarket"): ("supermarket", "supermarkt", "supermarché", "supermercato"),
+    ("shop", "greengrocer"): ("greengrocer", "fruit and vegetables", "obst und gemüse", "primeur", "fruttivendolo"),
+    ("shop", "deli"): ("deli", "delicatessen", "feinkost", "épicerie fine", "gastronomia"),
+    ("shop", "chocolate"): ("chocolate", "schokolade", "chocolaterie", "cioccolateria"),
+    ("shop", "wine"): ("wine", "wein", "caviste", "enoteca"),
+    ("shop", "florist"): ("florist", "blumenladen", "fleuriste", "fiorista"),
+    ("amenity", "restaurant"): ("restaurant", "ristorante"),
+    ("amenity", "cafe"): ("cafe", "café", "kaffee", "caffè"),
+    ("amenity", "marketplace"): ("market", "markt", "marché", "mercato"),
+    ("amenity", "pharmacy"): ("pharmacy", "apotheke", "pharmacie", "farmacia"),
+    ("tourism", "museum"): ("museum", "musée", "museo"),
+}
 
 
 def normalize_query(query):
     return " ".join(query.casefold().split())
 
 
-def build_query(query, bounds, polygon=None):
-    query = normalize_query(query)
-    if not query or len(query) > 120:
-        raise ValueError("Enter a search term of at most 120 characters")
-    if len(bounds) != 4 or not all(math.isfinite(v) for v in bounds):
+def _number(value):
+    return type(value) in (int, float) and -1e308 <= value <= 1e308 and math.isfinite(value)
+
+
+def _cross(a, b, c):
+    return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+
+
+def _on_segment(a, b, point):
+    return (abs(_cross(a, b, point)) < 1e-14
+            and min(a[0], b[0]) <= point[0] <= max(a[0], b[0])
+            and min(a[1], b[1]) <= point[1] <= max(a[1], b[1]))
+
+
+def _intersects(a, b, c, d):
+    return (any(_on_segment(p, q, pt) for p, q, pt in
+                ((a, b, c), (a, b, d), (c, d, a), (c, d, b)))
+            or (_cross(a, b, c)*_cross(a, b, d) < 0
+                and _cross(c, d, a)*_cross(c, d, b) < 0))
+
+
+def validate_area(bounds, polygon=None):
+    if len(bounds) != 4 or not all(_number(v) for v in bounds):
         raise ValueError("Invalid search bounds")
     south, west, north, east = bounds
     if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
-        raise ValueError("Invalid search bounds")
-    if north - south > 1 or east - west > 1:
-        raise ValueError("Search area too large; zoom in or draw a smaller area")
+        raise ValueError("Invalid search bounds; use a non-wrapped visible map area")
+    if north-south > MAX_SPAN or east-west > MAX_SPAN:
+        raise ValueError("Search area too large; zoom in or draw a smaller area (maximum 1° latitude and longitude)")
+    if polygon is None:
+        return None
+    if (not 3 <= len(polygon) <= 1000
+            or any(not isinstance(p, (list, tuple)) or len(p) != 2
+                   or not all(_number(v) for v in p)
+                   or not (south <= p[0] <= north and west <= p[1] <= east)
+                   for p in polygon)):
+        raise ValueError("Invalid search polygon")
+    points = [(round(lat, 7), round(lon, 7)) for lat, lon in polygon]
+    if points[0] == points[-1]:
+        points.pop()
+    if len(points) < 3 or len(set(points)) != len(points):
+        raise ValueError("Invalid search polygon; draw a non-crossing outline")
+    # Translate the area calculation to avoid cancellation at small zoom scales.
+    area = sum(_cross(points[0], a, b) for a, b in zip(points, points[1:] + points[:1]))
+    if abs(area) < 1e-14:
+        raise ValueError("Invalid search polygon; draw a larger outline")
+    for i, a in enumerate(points):
+        b = points[(i+1) % len(points)]
+        for j in range(i+2, len(points)):
+            if i == 0 and j == len(points)-1:
+                continue
+            if _intersects(a, b, points[j], points[(j+1) % len(points)]):
+                raise ValueError("Invalid search polygon; draw a non-crossing outline")
+    return points
+
+
+def _quote(value):
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _literal_pattern(value):
+    # Overpass uses a regex inside a quoted string, not Python's regex syntax.
+    # Only escape POSIX regex metacharacters, then escape the QL string itself.
+    return _quote("".join("\\" + ch if ch in r"\.^$|?*+()[]{}" else ch for ch in value))
+
+
+def build_query(query, bounds, polygon=None):
+    query = normalize_query(query)
+    if not query or len(query) > 120 or any(ord(ch) < 32 for ch in query):
+        raise ValueError("Enter a search term of at most 120 characters")
+    points = validate_area(bounds, polygon)
     area = ",".join(f"{v:.7f}" for v in bounds)
-    if polygon is not None:
-        if not 3 <= len(polygon) <= 1000 or any(len(p) != 2 or not all(math.isfinite(v) for v in p) or not (south <= p[0] <= north and west <= p[1] <= east) for p in polygon):
-            raise ValueError("Invalid search polygon")
-        area = 'poly:"' + " ".join(f"{lat:.7f} {lon:.7f}" for lat, lon in polygon) + '"'
-    # Escape both the regex and the Overpass quoted string.
-    pattern = re.escape(query).replace("\\", "\\\\").replace('"', '\\"')
+    if points is not None:
+        area = 'poly:"' + " ".join(f"{lat:.7f} {lon:.7f}" for lat, lon in points) + '"'
+    pattern = _literal_pattern(query)
     clauses = [f'nwr["{key}"~"{pattern}",i]({area});' for key in ("name", "brand", "operator")]
-    for category, aliases in ALIASES.items():
-        if query in aliases:
-            clauses.append(f'nwr["shop"="{category}"]({area});')
-    return "[out:json][timeout:20];(" + "".join(clauses) + ");out center 501;"
+    # Any literal OSM category is searchable, including category values that
+    # do not occur in our multilingual aliases. Avoid broad regex tag scans.
+    category = query.replace(" ", "_")
+    if re.fullmatch(r"[a-z0-9_:-]+", category):
+        clauses.extend(f'nwr["{key}"="{category}"]({area});'
+                       for key in ("shop", "amenity", "tourism", "craft"))
+    clauses.extend(f'nwr["{key}"="{value}"]({area});'
+                   for (key, value), aliases in ALIASES.items() if query in aliases)
+    return "[out:json][timeout:20];(" + "".join(dict.fromkeys(clauses)) + ");out center 501;"
 
 
 def parse_hours(value):
-    """Convert only unambiguous weekly schedules; reject unsupported rules entirely."""
+    """Convert a conservative weekly subset; never guess unsupported OSM rules."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
     days = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
     names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
     if value == "24/7":
         return [{"days": list(names), "times": ["00:00-24:00"]}]
+    day = r"(?:Mo|Tu|We|Th|Fr|Sa|Su)"
+    span = day + rf"(?:\s*-\s*{day})?"
+    day_list = span + rf"(?:\s*,\s*{span})*"
     schedule = [[] for _ in days]
     used = set()
+    explicitly_closed = set()
     for rule in value.split(";"):
-        match = re.fullmatch(r"\s*((?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?(?:,(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?)*)\s+([0-9:, -]+)\s*", rule)
+        match = re.fullmatch(rf"\s*(?:({day_list})\s+)?(off|closed|[0-9:, -]+)\s*", rule)
         if not match:
             return None
-        selected = set()
-        for span in match[1].split(","):
-            ends = span.split("-")
-            first, last = days.index(ends[0]), days.index(ends[-1])
-            selected.update((first + i) % 7 for i in range((last-first)%7+1))
+        selected = set(range(7)) if match[1] is None else set()
+        if match[1] is not None:
+            for part in re.split(r"\s*,\s*", match[1]):
+                ends = re.split(r"\s*-\s*", part)
+                first, last = days.index(ends[0]), days.index(ends[-1])
+                selected.update((first + i) % 7 for i in range((last-first) % 7 + 1))
+        # Reject overriding rules instead of guessing rule precedence.
         if selected & used:
             return None
         used.update(selected)
+        if match[2] in ("off", "closed"):
+            explicitly_closed.update(selected)
+            continue
         for interval in match[2].split(","):
-            m = re.fullmatch(r"\s*(\d{2}):(\d{2})-(\d{2}):(\d{2})\s*", interval)
+            m = re.fullmatch(r"\s*(\d{2}):(\d{2})\s*-\s*(\d{2}):(\d{2})\s*", interval)
             if not m:
                 return None
             h, minute, end_h, end_m = map(int, m.groups())
@@ -78,12 +168,15 @@ def parse_hours(value):
             start, end = h*60+minute, end_h*60+end_m
             if start == end:
                 return None
-            for day in selected:
-                schedule[day].append(f"{h:02}:{minute:02}-{end_h:02}:{end_m:02}" if end > start else f"{h:02}:{minute:02}-24:00")
+            for index in selected:
+                schedule[index].append(f"{h:02}:{minute:02}-{end_h:02}:{end_m:02}" if end > start else f"{h:02}:{minute:02}-24:00")
                 if end < start and end:
-                    schedule[(day+1)%7].append(f"00:00-{end_h:02}:{end_m:02}")
+                    schedule[(index+1) % 7].append(f"00:00-{end_h:02}:{end_m:02}")
+    if any(schedule[index] for index in explicitly_closed):
+        return None
     result = [{"days": [names[i]], "times": sorted(times)} for i, times in enumerate(schedule) if times]
     try:
+        # Shared validation checks every recurring weekday for overlap.
         opening_hours_to_time_windows(result, date(2026, 1, 1))
     except ValueError:
         return None
@@ -94,77 +187,90 @@ def normalize_element(element):
     if not isinstance(element, dict):
         return None
     tags = element.get("tags", {})
-    if not isinstance(tags, dict) or any(not isinstance(v, str) for v in tags.values()):
+    if not isinstance(tags, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in tags.items()):
         return None
-    name = tags.get("name") or tags.get("brand") or tags.get("operator")
-    if not name or not name.strip():
-        return None
+
+    def tag(key):
+        return tags.get(key, "").strip()
+
+    name = tag("name") or tag("brand") or tag("operator")
     kind, key = element.get("type"), element.get("id")
-    if kind not in ("node", "way", "relation") or not isinstance(key, int):
+    if not name or kind not in ("node", "way", "relation") or type(key) is not int or key <= 0:
         return None
     point = element if kind == "node" else element.get("center", {})
     if not isinstance(point, dict):
         return None
     lat, lon = point.get("lat"), point.get("lon")
-    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+    if not (_number(lat) and _number(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
         return None
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    street = " ".join(tags.get(k, "") for k in ("addr:street", "addr:housenumber")).strip()
-    city = " ".join(tags.get(k, "") for k in ("addr:postcode", "addr:city")).strip()
-    location = ", ".join(part for part in (street, city) if part) if tags.get("addr:street") and tags.get("addr:housenumber") and tags.get("addr:city") else f"{lon},{lat}"
+    # A partial street/city is provenance, not a distinct destination address.
+    street = " ".join(filter(None, (tag("addr:street"), tag("addr:housenumber"))))
+    city = " ".join(filter(None, (tag("addr:postcode"), tag("addr:city"))))
+    location = f"{street}, {city}" if tag("addr:street") and tag("addr:housenumber") and tag("addr:city") else f"{lon},{lat}"
     record = {
         "id": str(uuid4()), "name": name, "location": location, "draft": True,
         "coordinates": {"latitude": lat, "longitude": lon, "location": location, "source": "OpenStreetMap"},
         "provider_ids": {"osm": f"{kind}/{key}"},
         "provenance": {"source": "OpenStreetMap", "osm_tags": tags},
     }
-    website = tags.get("website") or tags.get("contact:website")
+    website = tag("website") or tag("contact:website")
     if website:
         record["website"] = website
-    if tags.get("opening_hours"):
-        record["notes"] = "OSM opening hours (unverified): " + tags["opening_hours"]
-    hours = parse_hours(tags.get("opening_hours", ""))
-    if hours:
-        record["opening_hours"] = hours
-        record["draft"] = False
-    if tags.get("shop"):
-        record["tags"] = [tags["shop"]]
+    raw_hours = tag("opening_hours")
+    if raw_hours:
+        record["notes"] = "OSM opening hours (unverified): " + raw_hours
+        hours = parse_hours(raw_hours)
+        if hours:
+            # Retain a usable conversion but do not silently promote unverified
+            # provider hours into route-planning eligibility.
+            record["opening_hours"] = hours
+    category = next((tag(k) for k in ("shop", "amenity", "tourism", "craft") if tag(k)), None)
+    if category:
+        record["tags"] = [category]
     return record
 
 
-def discover(query, bounds, polygon=None):
-    overpass_query = build_query(query, bounds, polygon)
-    logger.debug("Overpass query: %s", overpass_query)
-    response = requests.post(ENDPOINT, data={"data": overpass_query}, timeout=(5, 30))
-    response.raise_for_status()
-    payload = response.json()
-    if isinstance(payload, dict) and payload.get("remark"):
-        logger.warning("Overpass remark: %s", str(payload["remark"])[:2000])
-        raise RuntimeError("Overpass: " + str(payload["remark"])[:500])
-    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
-        logger.warning("Unexpected Overpass response: status=%s content_type=%s body=%r", response.status_code, response.headers.get("Content-Type"), response.text[:2000])
-        raise RuntimeError("Invalid Overpass response; see backend logs for response body")
-    elements = payload["elements"]
-    if len(elements) > 500:
-        raise ValueError("Too many results; narrow the search area")
-    records = []
-    for element in elements:
-        record = normalize_element(element)
-        if record is not None:
-            point = record["coordinates"]
-            if polygon is None or contains(polygon, point["latitude"], point["longitude"]):
-                records.append(record)
-    return records
-
-
 def contains(polygon, lat, lon):
+    point = (lat, lon)
     inside = False
     for i, (a, b) in enumerate(polygon):
         c, d = polygon[i-1]
-        cross = (lat-a)*(d-b)-(lon-b)*(c-a)
-        if abs(cross) < 1e-12 and min(a,c) <= lat <= max(a,c) and min(b,d) <= lon <= max(b,d):
+        if _on_segment((a, b), (c, d), point):
             return True
         if (a > lat) != (c > lat) and lon < (d-b)*(lat-a)/(c-a)+b:
             inside = not inside
     return inside
+
+
+def discover(query, bounds, polygon=None, endpoint=ENDPOINT):
+    polygon = validate_area(bounds, polygon)
+    overpass_query = build_query(query, bounds, polygon)
+    logger.debug("Overpass query: %s", overpass_query)
+    response = requests.post(endpoint, data={"data": overpass_query}, timeout=(5, 30))
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        logger.warning("Invalid Overpass JSON: status=%s body=%r", response.status_code, response.text[:1000])
+        raise RuntimeError("Invalid Overpass response; see backend logs") from exc
+    if isinstance(payload, dict) and payload.get("remark"):
+        logger.warning("Overpass remark: %s", str(payload["remark"])[:2000])
+        raise RuntimeError("Overpass returned an incomplete response; narrow the area or retry")
+    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+        logger.warning("Unexpected Overpass response: status=%s body=%r", response.status_code, response.text[:1000])
+        raise RuntimeError("Invalid Overpass response; see backend logs")
+    elements = payload["elements"]
+    if len(elements) > MAX_RESULTS:
+        raise ValueError(f"More than {MAX_RESULTS} results; narrow the search area or term")
+    south, west, north, east = bounds
+    records = {}
+    for element in elements:
+        record = normalize_element(element)
+        if record is None:
+            continue
+        point = record["coordinates"]
+        lat, lon = point["latitude"], point["longitude"]
+        # A way/relation intersecting the query area can have its center outside.
+        if south <= lat <= north and west <= lon <= east and (polygon is None or contains(polygon, lat, lon)):
+            records.setdefault(record["provider_ids"]["osm"], record)
+    return list(records.values())

@@ -49,6 +49,9 @@ async function request(url, options) {
     }
     return data;
 }
+function post(url,body) {
+    return request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
 function duration(seconds) {
     const minutes = Math.floor(seconds / 60);
     return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m " + (seconds % 60) + "s";
@@ -88,19 +91,23 @@ function initializeMap(settings) {
 function setLassoMode(enabled) {
     if (!map) return;
     if (enabled===lassoMode) return;
-    if (enabled && (busy || (!working && !searchDrawing))) return;
+    if (enabled && (busy || (!working && !searchDrawing) || (searchDrawing && discoveryBusy))) {searchDrawing=false;return;}
     lassoMode=enabled;
     const container=map.getContainer();
     container.classList.toggle("lasso-active",enabled);
-    $("lasso-toggle").setAttribute("aria-pressed",String(enabled));
-    $("lasso-toggle").textContent=enabled?"Cancel drawing":"Draw selection";
+    $("lasso-toggle").setAttribute("aria-pressed",String(enabled&&!searchDrawing));
+    $("lasso-toggle").textContent=enabled&&!searchDrawing?"Cancel drawing":"Draw selection";
+    if($("discovery-draw")) {
+        $("discovery-draw").setAttribute("aria-pressed",String(enabled&&searchDrawing));
+        $("discovery-draw").textContent=enabled&&searchDrawing?"Cancel drawing":"Draw search area";
+    }
     if(enabled) {
         if(!searchDrawing && !map.hasLayer(catalogLayer)) {$("show-catalog").checked=true;catalogLayer.addTo(map);}
         map.stop();
         map.closePopup();
         lassoNavigation=[map.dragging,map.touchZoom,map.doubleClickZoom,map.scrollWheelZoom,map.boxZoom,map.keyboard].filter(h=>h?.enabled());
         lassoNavigation.forEach(h=>h.disable());
-        $("lasso-status").textContent="Press and drag to outline an area; release to select.";
+        $("lasso-status").textContent=searchDrawing?"Press and drag to outline a search area.":"Press and drag to outline an area; release to select.";
     } else {
         if(lassoStroke) {
             const id=lassoStroke.id;lassoStroke=null;
@@ -152,7 +159,8 @@ function initializeLasso() {
             discoveryArea=polygon.map(p=>map.containerPointToLatLng(p));
             if(discoveryAreaLayer) discoveryAreaLayer.remove();
             discoveryAreaLayer=L.polygon(discoveryArea,{color:"#7040a0",interactive:false}).addTo(map);
-            $("discovery-status").textContent="Custom search area set.";
+            $("discovery-area-status").textContent="Custom search area";
+            $("discovery-area-clear").disabled=false;
         } else if(polygon && !busy && working) {
             const planned=plannedDestinationIds();
             const filters=mapFilterState();
@@ -252,8 +260,8 @@ function destinationPoint(record) {
     return record.draft ? null : discoveryPoint(record);
 }
 function discoveryPoint(record) {
-    const c = record.coordinates;
-    if (!record.location || !c || c.location !== record.location) return null;
+    const c = record?.coordinates;
+    if (!record?.location || !c || c.location !== record.location) return null;
     if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude) || Math.abs(c.latitude)>90 || Math.abs(c.longitude)>180) return null;
     return [c.latitude,c.longitude];
 }
@@ -337,7 +345,7 @@ function updateCandidates() {
         const visible=catalogLayer.getLayers().length;
         $("fit-catalog").disabled=!visible;
         $("lasso-toggle").disabled=busy||!working||!visible;
-        if(!visible && lassoMode)setLassoMode(false);
+        if(!visible && lassoMode && !searchDrawing)setLassoMode(false);
         $("catalog-map-status").textContent+=" "+visible+" match map filters.";
         renderCandidates();
         if((activeControl===$("add-selected")||activeControl===$("clear-selection")) && activeControl.disabled) ($("lasso-toggle").disabled?$("map-search"):$("lasso-toggle")).focus();
@@ -863,7 +871,7 @@ $("timezone").oninput = () => {if (!working || busy) return; working.timezone=$(
 $("plan-date").onchange = changeDate;
 $("plan-name").oninput = changed;
 window.addEventListener("beforeunload", event => {if (dirty) {event.preventDefault(); event.returnValue = "";}});
-$("lasso-toggle").onclick=()=>setLassoMode(!lassoMode);
+$("lasso-toggle").onclick=()=>{if(lassoMode && searchDrawing)setLassoMode(false);setLassoMode(!lassoMode);};
 for(const id of ["map-search","candidate-tag","map-open","map-hide-planned"]) $(id).oninput=()=>{setLassoMode(false);updateCandidates();};
 $("show-catalog").onchange=()=>{
     setLassoMode(false);
@@ -890,77 +898,136 @@ $("calculate").addEventListener("click", calculate);
 })().catch(error => status("Could not load plans: "+error.message, true));
 
 function initializeDiscovery() {
+    map.createPane("discoveryMarkers").style.zIndex=630;
     discoveryLayer=L.featureGroup().addTo(map);
     const status=message=>{$("discovery-status").textContent=message;};
-    const post=(url,body)=>request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const controls=new Map();
+    const statusNames={new:"New",identical:"Already saved",conflict:"Provider ID already saved",potential_duplicate:"Possible duplicate",duplicate_in_import:"Possible duplicate in search",added:"Imported",rejected:"Import rejected"};
+    function setSelected(key,selected) {
+        if(discoveryBusy || discoveries.get(key)?.status!=="new")return;
+        if(selected && discoverySelected.size>=500) {status("Import at most 500 discoveries at a time.");sync();return;}
+        if(selected)discoverySelected.add(key);else discoverySelected.delete(key);
+        $("discovery-use-hours").checked=false;
+        sync();
+    }
     function render() {
         discoveryLayer.clearLayers();
+        controls.clear();
         $("discovery-results").replaceChildren();
         for(const [key,candidate] of discoveries) {
             const record=candidate.record, point=discoveryPoint(record);
-            if(!point) continue;
+            if(!point)continue;
             const row=element("div","");
-            const label=element("label","");
-            const check=document.createElement("input");
-            check.type="checkbox";check.checked=discoverySelected.has(key);check.disabled=discoveryBusy||candidate.status!=="new";
-            check.onchange=()=>{if(check.checked)discoverySelected.add(key);else discoverySelected.delete(key);sync();};
-            label.append(check,document.createTextNode(record.name+" — "+candidate.status));
-            row.append(label);
+            row.className="discovery-row";
+            const header=element("div","");
+            header.className="discovery-row-header";
+            const check=element("input","");
+            check.type="checkbox";
+            check.setAttribute("aria-label","Select "+record.name+" for import");
+            check.onchange=()=>setSelected(key,check.checked);
+            const name=element("button",record.name);
+            name.type="button";name.className="discovery-name";
+            header.append(check,name,element("span",statusNames[candidate.status]||candidate.status));
             const details=element("details","");
-            details.append(element("summary","Details"),element("p",record.location||""),element("p",record.notes||""),element("p",record.website||""),element("p",candidate.message||""));
-            row.append(details);$("discovery-results").append(row);
+            const hours=record.opening_hours||[];
+            const hoursText=hours.length?hours.map(rule=>rule.days.join(", ")+" "+rule.times.join(", ")).join("; "):"No supported opening hours; import as draft.";
+            details.append(element("summary","Details"),element("p",record.location));
+            if(record.notes)details.append(element("p",record.notes));
+            details.append(element("p",hoursText));
+            if(record.website)details.append(element("p",record.website));
+            if(candidate.message)details.append(element("p",candidate.message));
+            row.append(header,details);
+            $("discovery-results").append(row);
             const popup=element("div","");
-            popup.append(element("strong",record.name),element("p",record.location||""),element("p",record.notes||""),element("p",candidate.status));
-            const select=element("button","Select for import");select.type="button";select.disabled=discoveryBusy||candidate.status!=="new";
-            select.onclick=()=>{discoverySelected.add(key);check.checked=true;sync();};
+            popup.append(element("strong",record.name),element("p",record.location),element("p",statusNames[candidate.status]||candidate.status));
+            if(record.notes)popup.append(element("p",record.notes));
+            popup.append(element("p",hoursText));
+            if(candidate.message)popup.append(element("p",candidate.message));
+            const select=element("button","Select for import");
+            select.type="button";
+            select.onclick=()=>setSelected(key,!discoverySelected.has(key));
             popup.append(select);
-            L.circleMarker(point,{radius:8,color:candidate.status==="new"?"#7040a0":"#777",fillOpacity:.75}).bindPopup(popup).addTo(discoveryLayer);
+            const marker=L.circleMarker(point,{pane:"discoveryMarkers",radius:8,weight:2,fillOpacity:.8}).bindPopup(popup).addTo(discoveryLayer);
+            name.onclick=()=>{map.setView(point,Math.max(map.getZoom(),14));marker.openPopup();};
+            controls.set(key,{check,select,marker});
         }
         sync();
     }
     function sync(){
-        for(const id of ["discovery-search","discovery-draw","discovery-area-clear","discovery-clear","discovery-query"]) $(""+id).disabled=discoveryBusy;
+        for(const id of ["discovery-search","discovery-draw","discovery-clear","discovery-query"]) $(id).disabled=discoveryBusy;
+        $("discovery-area-clear").disabled=discoveryBusy||!discoveryArea;
+        $("discovery-area-status").textContent=discoveryArea?"Custom search area":"Visible map area";
         $("discovery-import").disabled=discoveryBusy||!discoverySelected.size;
+        $("discovery-count").textContent=discoveries.size+" results · "+discoverySelected.size+" selected";
+        const hasHours=[...discoverySelected].some(key=>discoveries.get(key)?.record?.opening_hours?.length);
+        $("discovery-use-hours").disabled=discoveryBusy||!hasHours;
+        if(!hasHours)$("discovery-use-hours").checked=false;
+        for(const [key,{check,select,marker}] of controls) {
+            const available=discoveries.get(key)?.status==="new";
+            const selected=discoverySelected.has(key);
+            check.checked=selected;
+            check.disabled=select.disabled=discoveryBusy||!available;
+            select.textContent=selected?"Deselect":"Select for import";
+            const color=selected?"#a66a00":available?"#7040a0":"#777";
+            marker.setStyle({color,fillColor:color});
+        }
     }
-    async function execute(action){
+    async function execute(message,action){
         if(discoveryBusy||busy)return;
         if(lassoMode)setLassoMode(false);
-        discoveryBusy=true;render();
+        discoveryBusy=true;sync();status(message);
         try{await action();}catch(error){status(error.message);}
         finally{discoveryBusy=false;render();}
     }
-    $("discovery-search").onclick=()=>execute(async()=>{
+    $("discovery-search").onclick=()=>execute("Searching map data…",async()=>{
         const query=$("discovery-query").value.trim().replace(/\s+/g," ").toLowerCase();
         if(!query)throw Error("Enter a search term.");
         const bounds=discoveryArea?L.latLngBounds(discoveryArea):map.getBounds();
         const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()],polygon:discoveryArea?discoveryArea.map(p=>[p.lat,p.lng]):null});
         if(query!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
         discoveryQuery=query;
+        $("discovery-use-hours").checked=false;
         for(const candidate of results){
-            const record=candidate.record,key=record?.provider_ids?.osm;
+            const key=candidate.record?.provider_ids?.osm;
             if(!key)continue;
             discoveries.set(key,candidate);
             if(candidate.status!=="new")discoverySelected.delete(key);
         }
-        status(discoveries.size+" discoveries. Select new destinations to import.");
+        const invalid=results.filter(candidate=>!discoveryPoint(candidate.record)).length;
+        status(results.length+" results in this area."+(invalid?" "+invalid+" invalid results omitted.":"")+" Purple: new · Gold: selected · Gray: existing or unavailable.");
     });
     $("discovery-query").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("discovery-search").click();}};
-    $("discovery-draw").onclick=()=>{if(lassoMode){setLassoMode(false);return;}if(busy)return;searchDrawing=true;setLassoMode(true);};
-    $("discovery-area-clear").onclick=()=>{discoveryArea=null;if(discoveryAreaLayer)discoveryAreaLayer.remove();discoveryAreaLayer=null;status("Using visible map area.");};
-    $("discovery-clear").onclick=()=>{discoveries.clear();discoverySelected.clear();discoveryQuery="";render();status("Discovery results cleared.");};
-    $("discovery-import").onclick=()=>execute(async()=>{
-        // Candidate indices are local to each search response. Commit individually
-        // to retain the original signed index across accumulated searches.
+    $("discovery-draw").onclick=()=>{
+        if(discoveryBusy||busy)return;
+        const cancelling=lassoMode&&searchDrawing;
+        if(lassoMode)setLassoMode(false);
+        if(!cancelling){searchDrawing=true;setLassoMode(true);}
+    };
+    $("discovery-area-clear").onclick=()=>{
+        if(lassoMode&&searchDrawing)setLassoMode(false);
+        discoveryArea=null;if(discoveryAreaLayer)discoveryAreaLayer.remove();discoveryAreaLayer=null;
+        sync();
+    };
+    $("discovery-clear").onclick=()=>{
+        if(lassoMode&&searchDrawing)setLassoMode(false);
+        discoveries.clear();discoverySelected.clear();discoveryQuery="";
+        $("discovery-use-hours").checked=false;render();status("Discovery results cleared.");
+    };
+    $("discovery-import").onclick=()=>execute("Importing selected discoveries…",async()=>{
+        const candidates=[...discoverySelected].map(key=>discoveries.get(key));
+        const results=await post("/api/discovery/import",{candidates,use_opening_hours:$("discovery-use-hours").checked});
         let added=0,rejected=0;
-        for(const key of [...discoverySelected]){
-            const candidate=discoveries.get(key);
-            const [result]=await post("/api/import/commit",{candidates:[candidate],selected_indices:[candidate.index]});
+        for(const result of results){
+            const key=result.record?.provider_ids?.osm;
+            if(!key)continue;
             discoveries.set(key,result);discoverySelected.delete(key);
             if(result.status==="added")added++;else rejected++;
         }
-        status(added+" imported; "+rejected+" rejected.");
+        $("discovery-use-hours").checked=false;
+        const message=added+" imported; "+rejected+" rejected.";
+        status(message);
         try{catalog=await request("/api/destinations");filterCatalog();drawCatalogMarkers();}
-        catch(error){status(added+" imported; "+rejected+" rejected. Catalog refresh failed: "+error.message);}
+        catch(error){status(message+" Catalog refresh failed: "+error.message);}
     });
     sync();
 }

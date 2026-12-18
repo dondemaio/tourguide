@@ -37,3 +37,7 @@ map:
         max_zoom: 16
         threads: 4
         min_free_gib: 5
+
+# Destination discovery uses the locally imported OSM extract by default.
+discovery:
+    endpoint: http://overpass/api/interpreter

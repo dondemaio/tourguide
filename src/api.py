@@ -22,7 +22,7 @@ from requests.exceptions import RequestException
 
 from application import Application
 from destination_exchange import ImportCandidate, review_records
-from discovery import discover
+from discovery import ENDPOINT, MAX_RESULTS, discover
 from solver import NoRouteFoundError
 
 
@@ -71,6 +71,11 @@ class DiscoveryRequest(StrictModel):
     polygon: list[list[float]] | None = Field(default=None, min_length=3, max_length=1000)
 
 
+class DiscoveryImportRequest(StrictModel):
+    candidates: list[Candidate] = Field(min_length=1, max_length=MAX_RESULTS)
+    use_opening_hours: bool = False
+
+
 class ExportRequest(StrictModel):
     format: Literal["yaml"]
     ids: list[str] | None = None
@@ -95,10 +100,10 @@ def create_app(application=None):
     app = FastAPI(title="Tourguide", lifespan=lifespan, docs_url=None, redoc_url=None)
     review_secret = secrets.token_bytes(32)
 
-    def sign_candidate(candidate):
+    def sign_candidate(candidate, purpose="file"):
         payload = json.dumps(candidate, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
-        signature = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+        signature = hmac.new(review_secret, (purpose + ":" + encoded).encode("ascii"), hashlib.sha256).hexdigest()
         return encoded + "." + signature
 
     def browser_value(value):
@@ -114,15 +119,15 @@ def create_app(application=None):
             return [browser_value(item) for item in value]
         return value
 
-    def verified_candidate(token):
+    def verified_candidate(token, purpose="file"):
         try:
             encoded, signature = token.split(".", 1)
-            expected = hmac.new(review_secret, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+            expected = hmac.new(review_secret, (purpose + ":" + encoded).encode("ascii"), hashlib.sha256).hexdigest()
             if not hmac.compare_digest(signature, expected):
                 raise ValueError("Invalid signature")
             return json.loads(base64.urlsafe_b64decode(encoded))
         except (ValueError, UnicodeError, TypeError) as exc:
-            raise ValueError("Invalid or expired import review; review the file again") from exc
+            raise ValueError("Invalid or expired review; repeat the search or file review") from exc
     app.mount("/static/vendor", StaticFiles(directory=vendor, check_dir=False), name="vendor")
     app.mount("/static", StaticFiles(directory=web), name="static")
 
@@ -316,7 +321,8 @@ def create_app(application=None):
     @app.post("/api/discovery/search")
     def discovery_search(body: DiscoveryRequest, request: Request):
         try:
-            records = discover(body.query, body.bounds, body.polygon)
+            endpoint = service(request).config.get("discovery", {}).get("endpoint", ENDPOINT)
+            records = discover(body.query, body.bounds, body.polygon, endpoint=endpoint)
         except RequestException as exc:
             response = exc.response
             code = response.status_code if response is not None else None
@@ -328,7 +334,30 @@ def create_app(application=None):
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         results = review_records(records, service(request).repository)
         payloads = [asdict(candidate) for candidate in results]
-        return [{**payload, "review_signature": sign_candidate(payload)} for payload in payloads]
+        return [{**payload, "review_signature": sign_candidate(payload, "discovery")} for payload in payloads]
+
+    @app.post("/api/discovery/import")
+    def discovery_import(body: DiscoveryImportRequest, request: Request):
+        # Search indices are scoped to individual responses. Verify the original
+        # signatures before assigning fresh indices to a cross-search batch.
+        candidates = []
+        seen = set()
+        for index, candidate in enumerate(body.candidates):
+            original = verified_candidate(candidate.review_signature, "discovery")
+            payload = candidate.model_dump(exclude={"review_signature"})
+            if payload != original and payload != browser_value(original):
+                raise ValueError("Invalid or expired discovery review; repeat the search")
+            record = original["record"]
+            key = (record or {}).get("provider_ids", {}).get("osm")
+            if not key or key in seen:
+                raise ValueError("Invalid or duplicate discovery candidate")
+            seen.add(key)
+            if body.use_opening_hours and record.get("opening_hours"):
+                record = {**record, "draft": False,
+                          "provenance": {**record["provenance"], "opening_hours_accepted": True},
+                          "notes": "OSM opening hours (accepted for planning): " + record["provenance"]["osm_tags"]["opening_hours"]}
+            candidates.append(ImportCandidate(index, original["status"], record, original["message"]))
+        return service(request).commit(candidates, list(range(len(candidates))))
 
     @app.post("/api/import/review")
     def review(body: ImportRequest, request: Request):
