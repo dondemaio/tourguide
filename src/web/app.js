@@ -920,6 +920,7 @@ function initializeDiscovery() {
     }
     async function execute(action){
         if(discoveryBusy||busy)return;
+        if(lassoMode)setLassoMode(false);
         discoveryBusy=true;render();
         try{await action();}catch(error){status(error.message);}
         finally{discoveryBusy=false;render();}
@@ -928,20 +929,19 @@ function initializeDiscovery() {
         const query=$("discovery-query").value.trim().replace(/\s+/g," ").toLowerCase();
         if(!query)throw Error("Enter a search term.");
         const bounds=discoveryArea?L.latLngBounds(discoveryArea):map.getBounds();
-        const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()]});
+        const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()],polygon:discoveryArea?discoveryArea.map(p=>[p.lat,p.lng]):null});
         if(query!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
         discoveryQuery=query;
         for(const candidate of results){
             const record=candidate.record,key=record?.provider_ids?.osm;
             if(!key)continue;
-            if(discoveryArea && !LassoGeometry.contains(discoveryArea.map(p=>({x:p.lng,y:p.lat})),{x:record.coordinates.longitude,y:record.coordinates.latitude}))continue;
             discoveries.set(key,candidate);
             if(candidate.status!=="new")discoverySelected.delete(key);
         }
         status(discoveries.size+" discoveries. Select new destinations to import.");
     });
     $("discovery-query").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("discovery-search").click();}};
-    $("discovery-draw").onclick=()=>{if(lassoMode){setLassoMode(false);return;}searchDrawing=true;setLassoMode(true);};
+    $("discovery-draw").onclick=()=>{if(lassoMode){setLassoMode(false);return;}if(busy)return;searchDrawing=true;setLassoMode(true);};
     $("discovery-area-clear").onclick=()=>{discoveryArea=null;if(discoveryAreaLayer)discoveryAreaLayer.remove();discoveryAreaLayer=null;status("Using visible map area.");};
     $("discovery-clear").onclick=()=>{discoveries.clear();discoverySelected.clear();discoveryQuery="";render();status("Discovery results cleared.");};
     $("discovery-import").onclick=()=>execute(async()=>{
