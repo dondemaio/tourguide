@@ -30,15 +30,17 @@ The default image contains its source. The development override mounts src and e
 | POST | /api/destinations | Create destination |
 | PUT | /api/destinations/{key} | Replace destination (ID unchanged) |
 | DELETE | /api/destinations/{key} | Delete destination |
-| POST | /api/import/review | Review YAML or CSV content |
+| POST | /api/discovery/search | Search OSM within a viewport or polygon and review candidates |
+| POST | /api/discovery/import | Import selected signed discovery candidates |
+| POST | /api/import/review | Review YAML content |
 | POST | /api/import/commit | Commit selected reviewed candidates |
-| POST | /api/export | Export YAML or CSV, optionally selected IDs |
+| POST | /api/export | Export YAML, optionally selected IDs |
 
 Route responses contain route and rendering; rendering is provider-specific. The saved-plan schema is used. Destination IDs must match [A-Za-z0-9_-][A-Za-z0-9_.-]*; this applies equally to API writes and imports. Import review accepts content and format; commit accepts candidates and selected_indices. Commit revalidates against current repository contents. Candidate payloads are not authorization tokens.
 
 ## Deployment limitations
 
-Trusted local single-user use only. No authentication, authorization, request quotas or optimistic concurrency control. Run one server worker; writes through one application instance are serialized, but external file edits and separate CLI writers are not coordinated. Deleting referenced destinations is blocked. Do not expose this API publicly. The host API port is bound to loopback. Provider configuration and credentials are not exposed by an endpoint. Configuration is loaded at startup; restart after changing it. Provider failures are returned without raw upstream exception details.
+Trusted local single-user use only. No authentication, authorization, request quotas or optimistic concurrency control. Run one server worker; writes through one application instance are serialized, but external file edits and separate CLI writers are not coordinated. Deleting referenced destinations is blocked. Do not expose this API publicly. The development host API port listens on all interfaces; restrict access to trusted networks. Provider configuration and credentials are not exposed by an endpoint. Configuration is loaded at startup; restart after changing it. Provider failures are returned without raw upstream exception details.
 
 
 
@@ -85,3 +87,35 @@ curl --fail-with-body -sS -X POST 'http://localhost:8000/api/destinations/resolv
 ## Address verification
 
 POST /api/destinations/preview-coordinates with {"location":"address"} returns address-bound coordinates and optional matched_address without writing the catalog. No match returns 422 with a sanitized message. POST/PUT destination returns the actual stored record; new or changed locations are resolved automatically when no valid coordinates are supplied. Provider failure does not undo the save. A successful preview may be supplied as coordinates to avoid another lookup. Existing records without matched_address remain valid.
+
+
+## Destination discovery
+
+`POST /api/discovery/search` accepts `{"query":"bakery","bounds":[47.4,8.6,47.5,8.7],"polygon":null}`.
+Bounds are south, west, north, east; optional polygon vertices are [latitude, longitude].
+Searches use literal names, brands, operators, supported OSM category aliases and exact
+category values. The default provider is the Compose-local Overpass endpoint
+(`http://overpass/api/interpreter`); override it explicitly using `discovery.endpoint`
+in the configuration. There is no automatic public fallback.
+
+Country-wide and other large non-wrapped areas are supported without a fixed
+geographic span limit. Invalid polygons and incomplete provider responses are
+rejected. Each query has a 60-second Overpass execution budget and returns up to
+500 provider objects for review. The response body remains a candidate array with
+OSM provider identity and metadata. The `X-Tourguide-Discovery-Truncated` response
+header is `true` if more provider objects matched than the limit, otherwise `false`.
+Invalid or out-of-area objects are filtered, so the array can contain fewer than
+500 candidates even when truncated. Searching smaller areas or more specific terms
+can reveal additional matches. A non-truncated result is not a guarantee of
+complete or current business coverage in the imported OSM extract.
+
+`POST /api/discovery/import` accepts `{"candidates":[...],"use_opening_hours":false}`.
+Send originally signed selected candidates from one or more searches (indices may
+repeat across searches). The server verifies signatures, assigns new batch indices
+and rechecks duplicates before writing. Discovery and file-review signatures are
+not interchangeable. Results have `added` or `rejected` status with a message on
+rejection; match results to the original candidates by `record.provider_ids.osm`.
+Duplicates are never overwritten. By default, discoveries are drafts, even when
+OSM hours can be converted; explicitly setting `use_opening_hours` to true accepts
+supported schedules for planning while leaving missing or unsupported schedules
+as drafts. The original hours and tags remain recorded.

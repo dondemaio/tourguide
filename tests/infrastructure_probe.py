@@ -12,7 +12,7 @@ def get(url, **kwargs):
 
 
 def post(path, payload):
-    result = requests.post("http://localhost:8000" + path, json=payload, timeout=60)
+    result = requests.post("http://localhost:8000" + path, json=payload, timeout=90)
     assert result.ok, (path, result.status_code, result.text)
     return result.json()
 
@@ -49,10 +49,31 @@ assert route["geometry"], route
 query = "[out:json][timeout:20];node(43.72,7.40,43.76,7.45)[amenity];out 1;"
 overpass = get("http://overpass/api/interpreter", params={"data": query}).json()
 assert overpass["elements"], overpass
+discoveries = post("/api/discovery/search", {"query":"casino","bounds":[43.72,7.40,43.76,7.45]})
+assert discoveries, "No discovery results from the local OSM extract"
+# Cover a country-scale viewport and the exact floating-point extrema
+# scenario from the lasso review finding using the actual local provider.
+wide_bounds = [41.00000004, 3.00000004, 49.00000001, 13.00000001]
+south, west, north, east = wide_bounds
+wide_polygon = [[south, west], [north, west], [north, east], [south, east]]
+wide = post("/api/discovery/search", {"query":"casino","bounds":wide_bounds,"polygon":wide_polygon})
+assert {candidate["record"]["provider_ids"]["osm"] for candidate in discoveries if candidate["record"]} <= {
+    candidate["record"]["provider_ids"]["osm"] for candidate in wide if candidate["record"]}, wide
+assert all(candidate["record"]["provider_ids"]["osm"] and candidate["review_signature"]
+           for candidate in discoveries if candidate["record"]), discoveries
+if "--offline" not in sys.argv:
+    candidate = next(candidate for candidate in discoveries if candidate["status"] == "new")
+    result = post("/api/discovery/import", {"candidates":[candidate]})[0]
+    assert result["status"] == "added" and result["record"]["draft"], result
+else:
+    saved = get(app + "/api/destinations").json()
+    saved_osm = {record.get("provider_ids", {}).get("osm") for record in saved}
+    assert any(candidate["record"] and candidate["record"]["provider_ids"]["osm"] in saved_osm
+               and candidate["status"] != "new" for candidate in discoveries), discoveries
 if "--offline" in sys.argv:
     try:
         with socket.create_connection(("1.1.1.1", 443), timeout=3):
             raise AssertionError("External connectivity unexpectedly available")
     except OSError:
         pass
-print("Local map, catalog, geocoding, routing and Overpass verified")
+print("Local map, catalog, geocoding, routing, Overpass and discovery verified")

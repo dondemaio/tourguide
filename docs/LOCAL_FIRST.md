@@ -11,7 +11,7 @@ Normal operation is designed to work without internet access. External providers
 | Map tiles | Application tile proxy and local OpenStreetMap tile server |
 | Geocoding | Local Nominatim |
 | Travel costs and route geometry | Local OSRM |
-| Discovery infrastructure | Local Overpass; UI integration remains in PR 23 |
+| Discovery infrastructure | Local Overpass, including destination discovery |
 | Solver and catalog | OR-Tools and SQLite |
 
 Google cost/rendering, Google Maps links, public geocoding and alternative tile endpoints remain deliberate configuration choices. They are not required by the local setup. Attribution links and destination website links are not automatically fetched by the application.
@@ -77,7 +77,7 @@ map:
     min_free_gib: 5
 ```
 
-Keep the existing solver settings. Explicit public provider URLs, if present, remain explicit opt-ins. Discovery in PR 23 must use http://overpass/api/interpreter when integrated.
+Keep the existing solver settings. Explicit public provider URLs, if present, remain explicit opt-ins. Destination discovery defaults to `http://overpass/api/interpreter`; explicitly configure `discovery.endpoint` only when a different endpoint is required. No public fallback is used.
 
 ## Pre-rendering map tiles
 
@@ -178,4 +178,4 @@ Nominatim and Overpass untracked or incomplete databases must be backed up and r
 
 GitHub Actions also provisions the same assets for a direct native Uvicorn startup and requests the Web UI and documentation assets, including verifying Leaflet integrity hashes. GitHub Actions includes an infrastructure-smoke job using a disposable Monaco extract and an existing seeded SQLite database. It executes the actual startup helper, probes the application and all local providers, recreates services with an internal network and checks unchanged import markers, and verifies changed-extract rejection. The smoke test also waits for the native tile cache warmer and verifies that its cached metatiles are unchanged during the offline restart. Target-host Switzerland pre-rendering time and cache size still need measurement. The standard development network is not an enforced egress boundary; the CI offline override is used to demonstrate that local providers do not require an external route after provisioning.
 
-PR 23 discovery UI integration and Kubernetes deployment are deliberately outside PR 24.
+Kubernetes deployment remains outside the local Compose setup.

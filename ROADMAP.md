@@ -88,7 +88,7 @@ Later extensions: multiple areas, additive/subtractive selection, editable polyg
 
 ## Discovery ingestion design
 
-Use a provider-independent normalized candidate review workflow shared with file imports. Start with Overpass viewport searches, explicit search button, configurable categories and separate discovery markers. Retain provider identity, raw hours and provenance; never silently overwrite catalog records. Extend selection to discovery results, then consider local OSM extraction and enrichment. Missing or unverified hours must not become verified planning hours.
+Use a provider-independent normalized candidate review workflow shared with file imports. The initial backend uses local Overpass viewport and drawn polygon searches, an explicit search button, category aliases and separate discovery markers. Search results retain provider identity, raw hours and provenance, and selected results use the shared duplicate-aware import workflow without overwriting catalog records. Missing or unverified hours remain drafts until explicitly reviewed and accepted. User testing found insufficient shop coverage and stale business metadata for real-world shop discovery, despite satisfactory address and street lookup. Keep the local provider as an optional source of candidates; use external discovery tools and the manual/YAML catalog workflows when coverage is inadequate. Before investing in additional providers, assess coverage, recency, accuracy and offline/privacy trade-offs against representative known businesses. Future enrichment and configurable category mappings remain optional.
 
 ## Future scheduling preferences
 
@@ -113,7 +113,7 @@ Items below extend the near-term scope; their order is not yet agreed.
 - Destination collection: downloadable simple spreadsheet template, direct XLSX imports, shared Excel/Google Sheets workflows, map URL submissions, pasted unstructured chats/emails, and JSON programmatic exchange.
 - Candidate inbox: persist incomplete and unverified submissions separately, track source/contributor, normalize and enrich before approval, preserve raw information and review state; common workflow for discovery and manual submissions.
 - Collaboration: mobile-friendly contribution form, invitation-based shared collections, restricted contributor access and review ownership; security and transactional persistence before shared deployment.
-- Discovery: additional providers, polygon and administrative-region searches, optional local OSM indexing.
+- Discovery: additional providers, administrative-region searches, optional local OSM indexing.
 - Opening-hours normalization: source-independent deterministic parsing of common free-text expressions, optional multilingual AI-assisted extraction, manual editor and review; preserve original text and never use unverified hours for planning.
 - Enrichment: complex documents, optional LLM extraction, periodic verification and change reports.
 - Visualization: standalone HTML maps, GeoJSON, GPX and printable itineraries.

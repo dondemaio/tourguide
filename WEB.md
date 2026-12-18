@@ -47,3 +47,48 @@ Catalog markers and their clusters sit above calculated route markers so plannin
 
 ### Freehand selection
 Choose Draw selection, then press and drag on the map and release. The outline closes automatically; invalid, tiny or self-crossing outlines leave the selection unchanged. Escape or Cancel drawing restores normal navigation. Drawing adds eligible destinations inside or on the boundary to the existing pending selection, using their persisted positions rather than cluster centers. The outline is temporary. Changing the map view, date, filters or plan cancels drawing. The selection panel lists only selected destinations, with tags, date-specific hours, default duration and individual Add and Deselect actions. Map filters cover name/address, tag, opening on the planning date and planned membership. Lasso respects map filters; hidden selections remain pending and Add selected transfers all pending candidates. Clicking a selected name reveals its map marker, clearing map filters if necessary and displaying a notification. Geographic buffers are optional future work.
+
+
+## Discover destinations
+
+Enter a search term (for example, bakery, Hofladen, or a shop name) in **Search
+OpenStreetMap** and click **Search area**. The search uses the visible map area,
+including country-wide views. A search returning more than 500 provider matches
+shows a partial result with a persistent warning. Use a more specific term or
+search smaller areas to find additional places; a timed-out search may also need
+a narrower query. To search a custom area, click **Draw search area**, draw a non-crossing closed outline as for catalog
+selection, then click Search area. The purple outline remains until Clear area
+is clicked; it is independent of catalog selection.
+
+Successful searches with the same normalized term accumulate unique OSM objects,
+including across overlapping areas. A successful search with a different term
+replaces the previous results and selection. Failed searches preserve them.
+Clear results resets the discoveries and their selection without changing the
+search area or saved destinations. Purple discovery markers are new, gold
+markers are selected for import, and gray markers cannot be imported. Click a
+marker or result name to inspect a place; select or deselect it using the popup
+or the result checkbox below the map.
+
+The result list shows addresses or coordinates, available opening hours,
+website and duplicate status. The search covers named OSM objects with usable
+positions in the local extract. User testing found that a substantial number of
+previously visited shops were missing and some shop details were years out of date,
+even though address and street lookup was satisfactory. OSM discovery is therefore
+an optional source of leads, not a comprehensive or authoritative business
+directory. An updated extract can improve recency but cannot fill unmapped shops.
+Use external discovery tools for better coverage as needed, verify the current
+business information, and add destinations manually or through the existing YAML
+import workflow. Way and relation locations are their reported centers, not
+necessarily entrances.
+
+Select new results and click **Import selected discoveries**. The catalog uses
+the shared duplicate review and rechecks current data on import; no existing
+record is overwritten. Discoveries are drafts by default. After reviewing the
+available schedules, you may explicitly check **I reviewed the OSM opening
+hours; use supported schedules for planning** to import selected records with
+supported hours as regular destinations. The conversion supports basic weekly
+schedules, split and overnight intervals, closed days and 24/7; holidays,
+seasonal schedules, solar times, overriding rules and other unsupported syntax
+are kept as raw metadata, not guessed. Records without supported hours remain
+drafts. Review and complete drafts on the Destinations page before using them
+for planning.
