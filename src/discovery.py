@@ -4,6 +4,8 @@ import re
 from uuid import uuid4
 
 import requests
+from opening_hours import opening_hours_to_time_windows
+from datetime import date
 
 ALIASES = {
     "bakery": ("bakery", "bäckerei", "boulangerie", "panetteria"),
@@ -40,6 +42,48 @@ def build_query(query, bounds):
     return "[out:json][timeout:20];(" + "".join(clauses) + ");out center 501;"
 
 
+def parse_hours(value):
+    """Convert only unambiguous weekly schedules; reject unsupported rules entirely."""
+    days = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+    names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    if value == "24/7":
+        return [{"days": list(names), "times": ["00:00-24:00"]}]
+    schedule = [[] for _ in days]
+    used = set()
+    for rule in value.split(";"):
+        match = re.fullmatch(r"\s*((?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?(?:,(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?)*)\s+([0-9:, -]+)\s*", rule)
+        if not match:
+            return None
+        selected = set()
+        for span in match[1].split(","):
+            ends = span.split("-")
+            first, last = days.index(ends[0]), days.index(ends[-1])
+            selected.update((first + i) % 7 for i in range((last-first)%7+1))
+        if selected & used:
+            return None
+        used.update(selected)
+        for interval in match[2].split(","):
+            m = re.fullmatch(r"\s*(\d{2}):(\d{2})-(\d{2}):(\d{2})\s*", interval)
+            if not m:
+                return None
+            h, minute, end_h, end_m = map(int, m.groups())
+            if h > 23 or minute > 59 or end_h > 24 or end_m > 59 or (end_h == 24 and end_m):
+                return None
+            start, end = h*60+minute, end_h*60+end_m
+            if start == end:
+                return None
+            for day in selected:
+                schedule[day].append(f"{h:02}:{minute:02}-{end_h:02}:{end_m:02}" if end > start else f"{h:02}:{minute:02}-24:00")
+                if end < start and end:
+                    schedule[(day+1)%7].append(f"00:00-{end_h:02}:{end_m:02}")
+    result = [{"days": [names[i]], "times": sorted(times)} for i, times in enumerate(schedule) if times]
+    try:
+        opening_hours_to_time_windows(result, date(2026, 1, 1))
+    except ValueError:
+        return None
+    return result or None
+
+
 def normalize_element(element):
     tags = element.get("tags", {})
     name = tags.get("name") or tags.get("brand") or tags.get("operator")
@@ -56,7 +100,7 @@ def normalize_element(element):
         return None
     street = " ".join(tags.get(k, "") for k in ("addr:street", "addr:housenumber")).strip()
     city = " ".join(tags.get(k, "") for k in ("addr:postcode", "addr:city")).strip()
-    location = ", ".join(part for part in (street, city) if part) or f"{lon},{lat}"
+    location = ", ".join(part for part in (street, city) if part) if tags.get("addr:street") and tags.get("addr:housenumber") and tags.get("addr:city") else f"{lon},{lat}"
     record = {
         "id": str(uuid4()), "name": name, "location": location, "draft": True,
         "coordinates": {"latitude": lat, "longitude": lon, "location": location, "source": "OpenStreetMap"},
@@ -68,6 +112,12 @@ def normalize_element(element):
         record["website"] = website
     if tags.get("opening_hours"):
         record["notes"] = "OSM opening hours (unverified): " + tags["opening_hours"]
+    hours = parse_hours(tags.get("opening_hours", ""))
+    if hours:
+        record["opening_hours"] = hours
+        record["draft"] = False
+    if tags.get("shop"):
+        record["tags"] = [tags["shop"]]
     return record
 
 
@@ -75,6 +125,8 @@ def discover(query, bounds):
     response = requests.post(ENDPOINT, data={"data": build_query(query, bounds)}, timeout=(5, 30))
     response.raise_for_status()
     payload = response.json()
+    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+        raise RuntimeError("Invalid Overpass response")
     if payload.get("remark"):
         raise RuntimeError("Overpass returned an incomplete response")
     elements = payload["elements"]
