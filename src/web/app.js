@@ -69,6 +69,7 @@ function initializeMap(settings) {
         return;
     }
     map = L.map("map").setView([47, 8], 7);
+    L.control.scale({position:"bottomleft",metric:true,imperial:false}).addTo(map);
     L.tileLayer(settings.tile_url, {
         maxZoom: settings.max_zoom, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
