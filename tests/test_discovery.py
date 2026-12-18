@@ -17,14 +17,28 @@ class TestDiscovery(unittest.TestCase):
     def test_query_uses_categories_aliases_and_literal_names(self):
         query = build_query(" Bäckerei ", BOUNDS)
         self.assertIn('["shop"="bakery"]', query)
-        self.assertIn('["name"~"bäckerei",i]', query)
-        self.assertIn('["brand"~"bäckerei",i]', query)
+        self.assertIn('["name"~"Bäckerei",i]', query)
+        self.assertIn('["brand"~"Bäckerei",i]', query)
         self.assertIn('["shop"="bicycle"]', build_query("bicycle", BOUNDS))
         # Quotes and literal regex metacharacters cannot end the string or
         # change the query structure.
         self.assertIn(r'["name"~"a\"b\\.\\*",i]', build_query('a"b.*', BOUNDS))
         self.assertIn('poly:"47.4000000 8.6000000', build_query("shop", BOUNDS, POLYGON))
         self.assertTrue(query.endswith("out center 501;"))
+
+    def test_provider_patterns_preserve_literal_unicode(self):
+        for term in ("Straße", "İstanbul", "Œuvre", "ﬃ"):
+            with self.subTest(term=term):
+                query = build_query("  " + term + "  ", BOUNDS)
+                for key in ("name", "brand", "operator"):
+                    self.assertIn(f'["{key}"~"{term}",i]', query)
+
+    def test_casefold_expansion_does_not_change_the_input_length_limit(self):
+        term = "ß" * 120
+        query = build_query(term, BOUNDS)
+        self.assertIn(f'["name"~"{term}",i]', query)
+        with self.assertRaises(ValueError):
+            build_query(term + "ß", BOUNDS)
 
     def test_invalid_areas(self):
         for bounds in ([47.4,8.6,49,8.7], [47.5,8.6,47.4,8.7], [0,170,1,-170], [float("nan"),8.6,47.5,8.7]):

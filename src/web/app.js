@@ -980,12 +980,14 @@ function initializeDiscovery() {
         finally{discoveryBusy=false;render();}
     }
     $("discovery-search").onclick=()=>execute("Searching map data…",async()=>{
-        const query=$("discovery-query").value.trim().replace(/\s+/g," ").toLowerCase();
+        const query=$("discovery-query").value.trim().replace(/\s+/g," ");
         if(!query)throw Error("Enter a search term.");
+        // Normalize only the accumulation key, never the provider search term.
+        const criteria=query.toLowerCase();
         const bounds=discoveryArea?L.latLngBounds(discoveryArea):map.getBounds();
         const results=await post("/api/discovery/search",{query,bounds:[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()],polygon:discoveryArea?discoveryArea.map(p=>[p.lat,p.lng]):null});
-        if(query!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
-        discoveryQuery=query;
+        if(criteria!==discoveryQuery){discoveries.clear();discoverySelected.clear();}
+        discoveryQuery=criteria;
         $("discovery-use-hours").checked=false;
         for(const candidate of results){
             const key=candidate.record?.provider_ids?.osm;

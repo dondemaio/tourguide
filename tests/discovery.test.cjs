@@ -45,7 +45,7 @@ test("successful searches accumulate stable OSM identities for the same criteria
     responses.push([record(1),record(2)]);
     await click("discovery-search");
     assert.equal(calls[0].url,"/api/discovery/search");
-    assert.deepEqual(calls[0].body,{query:"bakery",bounds:[47.4,8.6,47.5,8.7],polygon:null});
+    assert.deepEqual(calls[0].body,{query:"Bakery",bounds:[47.4,8.6,47.5,8.7],polygon:null});
     assert.equal(markers.length,2); // Draft discovery markers must remain visible.
     change(0,true);
     responses.push([record(2),record(3)]);
@@ -63,6 +63,30 @@ test("successful searches accumulate stable OSM identities for the same criteria
     assert.equal(run("discoverySelected.size"),0);
     click("discovery-clear");
     assert.equal(markers.length,0);
+});
+
+test("discovery sends the entered spelling and normalizes only its accumulation key",async()=>{
+    nodes.get("discovery-query").value="  Straße  ";
+    responses.push([record(1)]);
+    await click("discovery-search");
+    assert.equal(calls[0].body.query,"Straße");
+    change(0,true);
+    nodes.get("discovery-query").value="straße";
+    responses.push([record(2)]);
+    await click("discovery-search");
+    assert.equal(calls[1].body.query,"straße");
+    assert.equal(markers.length,2);
+    assert.equal(isSelected(0),true);
+    nodes.get("discovery-query").value="Strasse";
+    responses.push([record(3)]);
+    await click("discovery-search");
+    assert.equal(calls[2].body.query,"Strasse");
+    assert.equal(markers.length,1);
+    assert.equal(run("discoverySelected.size"),0);
+    nodes.get("discovery-query").value="İstanbul";
+    responses.push([record(4)]);
+    await click("discovery-search");
+    assert.equal(calls[3].body.query,"İstanbul");
 });
 
 test("selection synchronizes marker, checkbox and import and uses one batch across searches",async()=>{

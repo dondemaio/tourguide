@@ -106,23 +106,26 @@ def _literal_pattern(value):
 
 
 def build_query(query, bounds, polygon=None):
-    query = normalize_query(query)
-    if not query or len(query) > 120 or any(ord(ch) < 32 for ch in query):
+    literal_query = " ".join(query.split())
+    if not literal_query or len(literal_query) > 120 or any(ord(ch) < 32 for ch in literal_query):
         raise ValueError("Enter a search term of at most 120 characters")
     points = validate_area(bounds, polygon)
     area = ",".join(f"{v:.7f}" for v in bounds)
     if points is not None:
         area = 'poly:"' + " ".join(f"{lat:.7f} {lon:.7f}" for lat, lon in points) + '"'
-    pattern = _literal_pattern(query)
+    # Case folding can change the spelling (e.g. Straße -> strasse).
+    # Preserve literal provider patterns and let Overpass handle case matching.
+    pattern = _literal_pattern(literal_query)
+    normalized_query = normalize_query(literal_query)
     clauses = [f'nwr["{key}"~"{pattern}",i]({area});' for key in ("name", "brand", "operator")]
     # Any literal OSM category is searchable, including category values that
     # do not occur in our multilingual aliases. Avoid broad regex tag scans.
-    category = query.replace(" ", "_")
+    category = normalized_query.replace(" ", "_")
     if re.fullmatch(r"[a-z0-9_:-]+", category):
         clauses.extend(f'nwr["{key}"="{category}"]({area});'
                        for key in ("shop", "amenity", "tourism", "craft"))
     clauses.extend(f'nwr["{key}"="{value}"]({area});'
-                   for (key, value), aliases in ALIASES.items() if query in aliases)
+                   for (key, value), aliases in ALIASES.items() if normalized_query in aliases)
     return "[out:json][timeout:20];(" + "".join(dict.fromkeys(clauses)) + ");out center 501;"
 
 
